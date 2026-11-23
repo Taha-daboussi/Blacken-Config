@@ -10,7 +10,8 @@ dispatch-step: record the pipeline step of this dispatch pane.
   dispatch-step --show
 
 It writes $XDG_RUNTIME_DIR/dispatch-state/<terminal>.json (the footer reads it),
-sets the herdr labels dispatch.step and dispatch.wait (tmux: the window options @dispatch_step and @dispatch_wait),
+keeps the last step of each pane name in $DISPATCH_STEPS_FILE (default ~/.local/share/dispatch/steps.json,
+survives a reboot; the herdr Linear mod reads it), sets the herdr labels dispatch.step and dispatch.wait (tmux: the window options @dispatch_step and @dispatch_wait),
 appends to <task_dir>/steps.tsv, and with --wait sends one claude-tg ping (only when the wait text changes).
 In herdr, step label manual-test with --wait first moves the pane to the "Manual Test" tab (dispatch-move-tab).
 Env: DISPATCH_TERM (tmux) or HC_TERMINAL_ID (herdr), DISPATCH_TASK_DIR (set by dispatch).
@@ -19,6 +20,7 @@ U
 }
 
 state_dir=${XDG_RUNTIME_DIR:-/tmp}/dispatch-state
+steps_file=${DISPATCH_STEPS_FILE:-${XDG_DATA_HOME:-$HOME/.local/share}/dispatch/steps.json}
 term=${DISPATCH_TERM:-${HC_TERMINAL_ID:-}}
 task_dir=${DISPATCH_TASK_DIR:-}
 
@@ -64,16 +66,36 @@ mkdir -p "$state_dir"
 file=$state_dir/$term.json
 prev_msg=$(jq -r '.wait_msg // ""' "$file" 2>/dev/null || true)
 
+title=
 if [[ -n ${DISPATCH_TERM:-} ]]; then
   name=${DISPATCH_NAME:-}
 else
-  name=$(hc get "$term" 2>/dev/null | jq -r '.name // empty' || true)
+  info=$(hc get "$term" 2>/dev/null || true)
+  name=$(jq -r '.name // empty' <<<"$info" 2>/dev/null || true)
+  title=$(jq -r '.title // empty' <<<"$info" 2>/dev/null || true)
 fi
 tmp=$(mktemp "$state_dir/.XXXXXX")
 jq -n --argjson n "$n" --arg label "$label" --argjson waiting "$waiting" --arg wait_msg "$wait_msg" \
   --arg task_dir "$task_dir" --arg name "$name" --argjson since "$(date +%s)" \
   '{n: $n, label: $label, waiting: ($waiting == 1), wait_msg: $wait_msg, task_dir: $task_dir, name: $name, since: $since}' >"$tmp"
 mv "$tmp" "$file"
+
+save_step() {
+  mkdir -p "${steps_file%/*}" || return 1
+  (
+    flock -w 5 9 || { echo "dispatch-step: $steps_file is locked" >&2; exit 1; }
+    cur='{}'
+    if [[ -s $steps_file ]]; then
+      cur=$(jq -c 'if type == "object" then . else error("not a JSON object") end' "$steps_file") \
+        || { echo "dispatch-step: $steps_file is not a JSON object; fix or move it" >&2; exit 1; }
+    fi
+    out=$(mktemp "$steps_file.XXXXXX") || exit 1
+    jq --arg key "${name:-$term}" --slurpfile rec "$file" --arg title "$title" --arg cwd "$PWD" --arg term "$term" \
+      '.[$key] = ($rec[0] + {title: $title, cwd: $cwd, terminal: $term})' <<<"$cur" >"$out" \
+      && mv "$out" "$steps_file" || { rm -f "$out"; exit 1; }
+  ) 9>"$steps_file.lock"
+}
+save_step || echo "dispatch-step: could not save step $n $label of $term in $steps_file" >&2
 
 if [[ -n $task_dir && -d $task_dir ]]; then
   printf '%s\t%s\t%s\t%s\n' "$(date +%s)" "$n" "$label" "$waiting" >>"$task_dir/steps.tsv"
