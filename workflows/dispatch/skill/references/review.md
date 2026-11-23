@@ -47,12 +47,19 @@ Start the finders at the same time (one message), `subagent_type: "dispatch-revi
 
 | Finder | Focus |
 |---|---|
-| A | Correctness: logic, the real edge cases of `REVIEW.md` section 1, callers, old rows and old clients, and each item of `review/main-changes.md`: the branch callers, and the branch paths that must also call it. |
+| A | Correctness: logic, the real edge cases of `REVIEW.md` section 1, callers, old rows and old clients, each item of `review/main-changes.md`: the branch callers, and the branch paths that must also call it, and each outside answer that the diff acts on ("Outside answers" below). |
 | B | Security and boundaries: auth, roles, tenants, secrets in logs and errors, external input, CI jobs that run PR code with base-branch rights, messages or payments to the wrong target. |
 | C | Rules: each line of BLACKFILE.md "Review rules" and the repo rules (`CLAUDE.md`, `AGENTS.md`). It reports a rule only when it can quote it. Also: the PR scope against the diff, `expected.md` against the diff (each acceptance line has code), i18n or copy catalogs, and for a UI change the rules of `references/ui-rules.md`. |
 | D | State and lifecycle: lock order of every writer to the same tables, pause, delete, move or "done" with work in flight, old and new state live at the same time, stale events from an old source, the same request or job twice, edits that skip create validation, slow I/O in a hot synchronous path, and each line of BLACKFILE.md "Hot spots". |
 
 Tell each finder: read `REVIEW.md` and use its method (`code-review-and-quality` is a good guide when it is installed); read-only; report a P0 or P1 outside its focus too; write the report in the format of `REVIEW.md` section 8, with the dropped candidates.
+
+**Outside answers.** The diff can replace or move something that works today (a saved source, a route, a pick, a setting) because of an answer from an outside service or a fallback (a vendor API, an indexer, a ranking, a model). For each such switch, finder A checks:
+
+1. The compare. Before the switch, the code compares the new pick with the current one on the measure that the pick is for (depth, price, freshness, size). No compare on a money path, or on a value that a user acts on, is a finding when a real item gets a worse pick. Name the item.
+2. Real items. Get the answers that the new path gets for real items: the items of the live tests in the PR body, and 10 or more from a public source or the test env of BLACKFILE.md, never production. Read only. Compare each answer with a second source that does not depend on the first, and with the current pick. Write the sample, the sources, and the result in the report.
+
+Every finder: "the answer is real, so the result is right" does not disprove a candidate. Measure it, or put it under "Needs verification" with the check.
 
 ## Step 2: Merge and disprove
 
