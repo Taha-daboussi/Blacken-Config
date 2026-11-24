@@ -7,6 +7,7 @@ Plan when one of these is true, unless the prompt says `--no-plan`:
 - The task adds a new screen, or changes 2 or more screens.
 - The task adds a migration or a new table.
 - The task touches a money path (BLACKFILE.md "Money path").
+- The task removes or loosens a gate ("Removed gates" below).
 - The task holds 2 or more issues.
 - The issue or the spec leaves a decision open (a product choice, a design with no source, two sources that disagree).
 
@@ -22,7 +23,7 @@ Plan when one of these is true, unless the prompt says `--no-plan`:
    - Goal: one paragraph.
    - Changes: the files and functions, the shared builders or helpers to reuse, the migration order, the money-path order.
    - Screens: each screen that changes, and each other screen of the same family.
-   - Risks: callers, old rows, two actors at the same time, pause or delete with work in flight.
+   - Risks: callers, old rows, two actors at the same time, pause or delete with work in flight, and each removed gate ("Removed gates" below).
    - Not in scope.
 4. Write `questions.md` as a design tree: each open decision, what it depends on, and the question in the form of `<skill>/templates/question.md`. Write your recommendation and its reason under each question, apart from the options, so that the pane can show it after the user picks. Each "Unknown" line of the brief is a question too. Mark the frontier: the decisions whose prerequisites are settled.
 
@@ -35,6 +36,13 @@ Right after the planner, before the plan pack and the grill, start `dispatch-cha
   - The user picks the other plan: send `challenge.md` to the same planner with `SendMessage`. The planner writes `plan.md` and `questions.md` again for the new approach.
   - Write the pick under "Decisions" in `handoff.md`.
 - One challenger round only. Do not start it again after the planner writes the plan again.
+
+**Removed gates.** The task removes or loosens a gate: a check, a filter, an exclusion, an allow list, a flag or a route rule that keeps some items off a path today. The gate's comment or commit names one reason. It can protect against more. Before the design:
+
+1. The set. Name every item that the gate keeps off the path today, from its condition in the code, not from its stated reason.
+2. The needs. Compare the new path with the path that these items take today, step by step. Each step that the new path adds or changes for them is a need: a hop through our own contract or service, a transfer, an approval, a refund to a new caller, a new limit, a new format. Name each need.
+3. Real items. Check each need on real items of the set: the items that users used most in a recent window, and every distinct item of that window when one read for each is cheap. Use a source that BLACKFILE.md permits, never a write to production. A few items that pass do not prove the set. Write the sample, the source and the result in `plan.md`, and each item that fails as a risk.
+4. The e2e. Plan a replay of real items of the set through the new path and through today's path, on a copy of the real state (a fork or the test env), with no real money, next to the live run. Each item must get the same result on both paths, or the difference is a decision for the user.
 
 ## Grill rounds (the pane)
 
