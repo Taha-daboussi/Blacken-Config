@@ -32,16 +32,19 @@ One block for each check. The e2e agent runs it and saves the output as evidence
 
 The full flow from the first screen to the change, one action in each step. A step that shows a changed screen has the full screen as text: each text line, then each button row with the labels in order, emoji included. Mark each changed line with `← changed` and its source. Lines without the mark must stay the same as on the default branch.
 
+Each step has its trace on the default branch, `(code: <file:line>)`: for an open step, the route and the component that it shows for this record; for a tap or a look-for, the line that renders that element on that screen; for a record from the data, its list and its query. A step with no trace is an open question, not a step.
+
 ### Setup
 - <what the test needs first>
 
 ### Steps
 1. <one action: open, tap, send, type>
-   Expect: <the screen name>
+   Expect: <the screen name> (code: <route file:line> -> <component file:line>)
 2. Tap `<label exactly as the app shows it>`.
-   Expect: <the screen name>:
+   Expect: <the screen name> (code: <file:line of the label>):
      <text line>
      [ ◀️ ] [ 1/3 ] [ ▶️ ]
+     [ ⬇️ Download ]      (same as origin/<default>: <file:line>, shows when <condition>; true here: <file:line>)
      [ ← Back ]          ← changed (source: <link or path>)
 
 ## Other screens of the same family
