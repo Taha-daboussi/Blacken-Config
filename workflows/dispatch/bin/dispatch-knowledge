@@ -8,6 +8,7 @@ dispatch-knowledge: print the local path of the business library of the repo in 
   dispatch-knowledge            for the current folder
   dispatch-knowledge -C <dir>   for <dir>
   dispatch-knowledge --no-pull  do not pull an existing copy
+  dispatch-knowledge --local    no clone and no pull: exit 3 when there is no local copy yet
 
 The library is named in the BLACKFILE index, section "Project":
   - Knowledge: `github.com/<owner>/<repo>`   (or `none`)
@@ -22,11 +23,11 @@ U
 }
 die() { echo "dispatch-knowledge: $*" >&2; exit 1; }
 
-dir=. pull=1
+dir=. pull=1 local=0
 while (($#)); do
   case $1 in
     -C) (($# >= 2)) || usage; dir=$2; shift 2 ;;
-    --no-pull) pull=0; shift ;;
+    --no-pull) pull=0; shift ;; --local) local=1; pull=0; shift ;;
     -h|--help) usage ;;
     *) usage ;;
   esac
@@ -50,6 +51,7 @@ root=${DISPATCH_KNOWLEDGE_DIR:-$HOME/knowledge}
 path=$root/$name
 
 if [[ ! -e $path ]]; then
+  ((local)) && { echo "dispatch-knowledge: no local copy at $path yet; run dispatch-knowledge to clone it" >&2; exit 3; }
   mkdir -p "$root"
   git clone -q "https://$value.git" "$path" >&2 || die "git clone https://$value.git failed"
 elif ((pull)); then
