@@ -21,6 +21,7 @@ The pane itself runs plain `claude`, so it uses the default model and effort of 
 |---|------|-------------|-------|--------|
 | 1 | Intake | the pane | session default | session default |
 | 2 | Plan | `dispatch-planner` | Opus | high |
+| 2 | Simpler way check | `dispatch-challenger` | Opus | high |
 | 2 | Plan check | `dispatch-critic` | Opus | high |
 | 3 | Expected result | `dispatch-spec` | Sonnet | medium |
 | 4 | Build (logic) | `dispatch-builder` | Opus | high |
@@ -47,7 +48,7 @@ The "Models" section of the `BLACKFILE` of a project can override these values. 
   - `SKILL.md`: the dispatcher
   - `references/`: the pane steps (`pipeline.md`), `planning.md`, `review.md`, `e2e-ui.md`, `e2e-backend.md`, `ui-rules.md`, `feedback.md`, `retro.md`, `init.md`, `coding-principles.md`
   - `templates/`: `BLACKFILE.md`, `expected.md`, `miss.md`, `eval.md`
-- `agents/` go to `~/.claude/agents` (symlinks; keep them in user scope: Claude Code skips the frontmatter hooks of an agent in a project folder that is not trusted, so the `expected.md` guard would not run): `dispatch-planner`, `dispatch-critic`, `dispatch-spec`, `dispatch-builder`, `dispatch-reviewer`, `dispatch-e2e-backend`, `dispatch-e2e-ui`, `dispatch-ui-judge`, `dispatch-feedback`, `dispatch-retro`, `dispatch-knowledge-critic`
+- `agents/` go to `~/.claude/agents` (symlinks; keep them in user scope: Claude Code skips the frontmatter hooks of an agent in a project folder that is not trusted, so the `expected.md` guard would not run): `dispatch-planner`, `dispatch-challenger`, `dispatch-critic`, `dispatch-spec`, `dispatch-builder`, `dispatch-reviewer`, `dispatch-e2e-backend`, `dispatch-e2e-ui`, `dispatch-ui-judge`, `dispatch-feedback`, `dispatch-retro`, `dispatch-knowledge-critic`
 - `skills/`: `grilling`, `domain-modeling`, `grill-with-docs`, vendored from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, commit `abeeaf9`)
 - `bin/` goes to `~/.local/bin` (symlinks)
   - `dispatch`: makes the worktree and the task folder, picks or makes the tab, and starts `claude` with the prompt

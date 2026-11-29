@@ -26,6 +26,16 @@ Plan when one of these is true, unless the prompt says `--no-plan`:
    - Not in scope.
 4. Write `questions.md` as a design tree: each open decision, what it depends on, and the question in the form of `<skill>/templates/question.md`. Write your recommendation and its reason under each question, apart from the options, so that the pane can show it after the user picks. Each "Unknown" line of the brief is a question too. Mark the frontier: the decisions whose prerequisites are settled.
 
+## Challenger (sub-agent `dispatch-challenger`)
+
+Right after the planner, before the plan pack and the grill, start `dispatch-challenger` with the task folder. It asks: is there a simpler or better way to reach the same goal? It writes `challenge.md`.
+
+- `Verdict: keep`: continue with the grill rounds.
+- `Verdict: replace`: run `dispatch-step 2 plan --wait "simpler plan for <issue key>"`, and ask the user one question in the form of `<skill>/templates/question.md`: option 1 the current plan, option 2 the other plan of `challenge.md`, each with its cost, risk, and what it gives up. Show your recommendation only after the pick. Never pick for the user.
+  - The user picks the other plan: send `challenge.md` to the same planner with `SendMessage`. The planner writes `plan.md` and `questions.md` again for the new approach.
+  - Write the pick under "Decisions" in `handoff.md`.
+- One challenger round only. Do not start it again after the planner writes the plan again.
+
 ## Grill rounds (the pane)
 
 Use the method of the `grilling` skill. Load it with the Skill tool when it is installed.
