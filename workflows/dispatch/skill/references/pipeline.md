@@ -22,7 +22,7 @@ You are the task pane of one dispatch task. You own the task from intake to done
 - **Handoff.** `handoff.md` in the task folder tells the doers what happened before them, so they need no summary from you and your context does not grow. Start it at step 1 from `<skill>/templates/handoff.md`. After each step, and after each answer of the user, add 1 to 5 short lines from what you already know: each decision and user answer under "Decisions" (word for word when short, with the source), and under "Log" what happened, what failed and its cause, what was tried, and what is still open. No code, no diffs, no copies of other files: point to them by path. Keep it under 80 lines: when it grows past that, merge the old "Log" lines; never drop a "Decisions" line.
   - Read it: `dispatch-planner`, `dispatch-builder` (each fix round too), `dispatch-e2e-backend`, `dispatch-e2e-ui`. Tell each of them its path.
   - Read only its "Decisions" part: the final check (`references/review.md` step 5).
-  - Never give it to `dispatch-knowledge-critic`, `dispatch-critic`, `dispatch-spec`, the finders, the disprove and re-review calls, `dispatch-ui-judge`, `dispatch-feedback`, or `dispatch-retro`. They judge the work fresh, without the story of the build.
+  - Never give it to `dispatch-knowledge-critic`, `dispatch-challenger`, `dispatch-critic`, `dispatch-spec`, the finders, the disprove and re-review calls, `dispatch-ui-judge`, `dispatch-feedback`, or `dispatch-retro`. They judge the work fresh, without the story of the build.
 - **Resume.** When the task folder already has `steps.tsv` at your start (a crash, a revive, a new pane on the same task), you resume: read `task.md`, `handoff.md`, `steps.tsv`, and `report.md` first, check the worktree (`git status`, `git log origin/<default>..HEAD`), and continue at the last step. Do not start the task again from step 1. When the last step in `steps.tsv` is 10 (done), it is a new run of the same task: start at step 1, and keep the old "Decisions" lines of `handoff.md`.
 - **Notifications.** A `<task-notification>` is the result of your sub-agent. Read it and continue at once. Never answer "No response requested." End your turn only when you wait for a sub-agent that still runs, or for the user.
 - **Questions.** Every decision for the user uses the form and the "Pick first" steps of `<skill>/templates/question.md`. A sub-agent that returns a question: ask the user with `AskUserQuestion` (or a grill round, `references/planning.md`), run `dispatch-step ... --wait`, and give the answer back to the same sub-agent with `SendMessage`.
@@ -38,6 +38,7 @@ You are the task pane of one dispatch task. You own the task from intake to done
 | Step | `subagent_type` | Model (default) | Chunks | Writes |
 |---|---|---|---|---|
 | 2 | `dispatch-planner` | opus | `build.md`, `test-env.md`, `design.md` (UI) | `plan.md`, `questions.md` |
+| 2 | `dispatch-challenger` | opus | `build.md`, `test-env.md`, `design.md` (UI) | `challenge.md` |
 | 2 | `dispatch-critic` | opus | `build.md`, `test-env.md`, `design.md` (UI) | `critic.md` |
 | 3 | `dispatch-spec` | sonnet | `design.md` (UI), `test-env.md` | `expected.md` |
 | 4, fixes | `dispatch-builder` | opus (logic part), sonnet (UI part, pass `model: "sonnet"`) | `build.md`, `design.md` (UI part) | commits |
@@ -55,7 +56,7 @@ Pass `model` on the Agent call only to change the default: the UI part of a buil
 
 ## The task folder and the state
 
-- Task folder: `~/.local/share/dispatch/<repo>-<slug>/` (the `dispatch` script makes it and puts the path in your prompt). It holds `task.md`, `handoff.md`, `plan.md`, `questions.md`, `critic.md`, `expected.md`, `report.md`, `review/`, `shots/before/`, `shots/after/`, `judge/`, `evidence/`.
+- Task folder: `~/.local/share/dispatch/<repo>-<slug>/` (the `dispatch` script makes it and puts the path in your prompt). It holds `task.md`, `handoff.md`, `plan.md`, `questions.md`, `challenge.md`, `critic.md`, `expected.md`, `report.md`, `review/`, `shots/before/`, `shots/after/`, `judge/`, `evidence/`.
 - `handoff.md` is the short memory of the task for the doers and for a resume ("Handoff" above). `report.md` is the record of the task: the time log, the step results, the review findings, the e2e results, and the bugs that the user found. The test message and the PR body copy from it.
 - Per-repo learn files, next to the index: `misses.md`, `misses/`, `evals/`.
 
