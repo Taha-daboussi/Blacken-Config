@@ -53,13 +53,18 @@ set -- "${args[@]}"
 fm() { awk 'NR==1 && $0=="---"{f=1; next} f && $0=="---"{exit} f' "$1" | sed -nE "s/^$2:[[:space:]]*(.*)$/\1/p" | head -n1; }
 
 main_of() {
-  local bf=$live/$1/BLACKFILE.md m
+  local bf=$live/$1/BLACKFILE.md m f
   [[ -r $bf ]] || die "no $bf"
-  m=$(sed -nE 's/.*Main checkout:[[:space:]]*`([^`]+)`.*/\1/p' "$bf" | head -n1)
-  [[ -n $m ]] || m=$(sed -nE 's/.*Main checkout:[[:space:]]*([^[:space:]]+).*/\1/p' "$bf" | head -n1)
+  for f in "$live/$1/local.md" "$bf"; do
+    [[ -r $f ]] || continue
+    m=$(sed -nE 's/.*Main checkout:[[:space:]]*`([^`]+)`.*/\1/p' "$f" | head -n1)
+    [[ -n $m ]] || m=$(sed -nE 's/.*Main checkout:[[:space:]]*([^[:space:]]+).*/\1/p' "$f" | head -n1)
+    [[ $m == *"<main>"* ]] && m=
+    [[ -n $m ]] && break
+  done
+  [[ -n $m ]] || die "no real 'Main checkout:' path for $1: add the line \`- Main checkout: \`<path>\`\` to $live/$1/local.md"
   m=${m%.}
   m=${m/#\~/$HOME}
-  [[ -n $m ]] || die "no 'Main checkout:' line in $bf"
   git -C "$m" rev-parse --git-dir >/dev/null 2>&1 || die "'Main checkout:' $m in $bf is not a git repo on this machine"
   echo "$m"
 }

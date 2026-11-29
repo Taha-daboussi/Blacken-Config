@@ -24,6 +24,8 @@ if [ -n "$(git status --porcelain)" ]; then
   echo "committed: $(git log -1 --stat --format=%h | tail -n +2 | tr '\n' ' ')"
 fi
 
+./tools/autopull.sh || fail "autopull failed, nothing pushed"
+
 if [ -n "$(git rev-list @{u}..HEAD)" ]; then
   git push -q || fail "git push failed, will try again on the next change"
   echo "pushed $(git rev-parse --short HEAD)"

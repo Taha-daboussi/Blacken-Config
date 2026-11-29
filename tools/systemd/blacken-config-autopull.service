@@ -1,0 +1,6 @@
+[Unit]
+Description=Pull Blacken-Config, install the dispatch skill, and sync the dispatch config
+
+[Service]
+Type=oneshot
+ExecStart=%h/Blacken-Config/tools/autopull.sh

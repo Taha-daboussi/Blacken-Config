@@ -102,11 +102,13 @@ The skill is generic. The facts of one repo (branch names, the gate, the tests, 
 
 `<repo>` is the folder name of the main checkout. `dispatch --type init` writes a draft from the repo and asks you only the gaps. Never put these files in this repo.
 
+To share them between machines, make `~/.config/dispatch` a clone of a private repo. `dispatch-config-sync` commits the local changes, rebases on `origin`, and pushes; on a conflict or a possible secret it stops, changes nothing on the remote, and writes `~/.local/state/dispatch/sync-error-config`. The `dispatch-context` hook shows that error at the start of each session. Machine paths in the files are `<main>` (the main checkout, which the hook prints) and `<main>/../<folder>`. The real main checkout path of each machine goes in `<repo>/local.md`, which `.gitignore` keeps out of the repo.
+
 ## Install
 
 1. Install the required tools: `git`, `jq`, `claude`, and a runner: `herdr` with `herdr-app` (it gives `hc`), or `tmux`. `install.sh` stops when one is missing.
 2. Install the optional tools for the steps that use them (`install.sh` lists the missing ones): `gh` (PRs), `python3` (`dispatch-stats`, `dispatch-ui-diff`), ImageMagick (`magick`) and `tesseract` (UI e2e), `browser-harness` (web UI e2e), `claude-tg` (the ping), `timeout`, `flock`.
-3. Run `./install.sh`. It links the skill, the agents, the vendored skills, the scripts and the hook, and adds the `dispatch-context` SessionStart hook to `~/.claude/settings.json` (`--no-hook` skips that). It moves an existing file to `~/.local/state/dispatch/install-backup/<time>/` first.
+3. Run `./install.sh`. It links the skill, the agents, the vendored skills, every script of `bin/` (into `DISPATCH_BIN_DIR`, default `~/.local/bin`) and the hook, and adds the `dispatch-context` SessionStart hook to `~/.claude/settings.json` (`--no-hook` skips that). It moves an existing file to `~/.local/state/dispatch/install-backup/<time>/` first.
 4. Add `dispatch-statusline` to your Claude status line command.
 5. Optional: add the dispatcher `SessionStart` hook that `install.sh` prints (herdr only).
 

@@ -8,7 +8,7 @@ The index of the workflow files of this repo: how a task moves from start to don
 
 - One line: what the product does, and who uses it.
 - Remote: `<host>/<owner>/<repo>` (the loader `dispatch-context` matches this line).
-- Main checkout: `<path>`. Default branch: `main`.
+- Main checkout: `<main>` (the real path of each machine is in `local.md` next to this file; `dispatch-context` prints it). Default branch: `main`.
 - Knowledge: `<host>/<owner>/<repo>` of the business library, or `none` (`dispatch-knowledge` reads this line).
 
 ## Always
