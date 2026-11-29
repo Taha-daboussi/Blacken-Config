@@ -52,17 +52,19 @@ Two repos keep every machine on the same dispatch skill and the same project rul
 | What | Repo | Folder on each machine | Who writes |
 |---|---|---|---|
 | Herdr settings, the dispatch skill, agents and scripts, `claude-tg` | this repo | `~/Blacken-Config` | the main machine (auto push) and merged PRs |
-| The private project rules (`BLACKFILE.md`, chunks, misses, evals) | a private repo, for example `dispatch-config` | `~/.config/dispatch` | every machine |
+| The private project rules (`BLACKFILE.md`, chunks, misses, evals) and the global `CLAUDE.md` (`global/CLAUDE.md`) | a private repo, for example `dispatch-config` | `~/.config/dispatch` | every machine |
 
 Every 15 minutes each machine runs `tools/autopull.sh`:
 
 1. Rebase this repo on `origin`. It stops when the repo has changes that are not committed.
-2. Run `workflows/dispatch/install.sh --no-hook` and `tools/claude-tg/install.sh`. They link only what is new or changed.
-3. Run `dispatch-config-sync` when `~/.config/dispatch` has an `origin` remote: commit the local changes, rebase on `origin`, push.
+2. Run `dispatch-config-sync` when `~/.config/dispatch` has an `origin` remote: commit the local changes, rebase on `origin`, push.
+3. Run `workflows/dispatch/install.sh --no-hook` and `tools/claude-tg/install.sh`. They link only what is new or changed, also `~/.config/dispatch/global/CLAUDE.md` to `~/.claude/CLAUDE.md`.
 
 When a step fails (a conflict, a possible secret, no network), nothing goes to the remote, and the error goes to `~/.local/state/dispatch/sync-error-skill` or `sync-error-config`. The dispatch hook shows it at the start of each Claude session on that machine. Fix it by hand; the next run removes the file.
 
 The project rules write machine paths as `<main>` (the main checkout of the repo) and `<main>/../<folder>`. The hook prints the real `<main>` of the machine. Each machine keeps its real main checkout in `~/.config/dispatch/<repo>/local.md` (``- Main checkout: `<path>` ``), which the private repo ignores.
+
+Edit the global `CLAUDE.md` in `~/.config/dispatch/global/CLAUDE.md`. On Linux `~/.claude/CLAUDE.md` is a link to it. On Windows it is a copy: the next run replaces a changed copy and moves the old one to `~/.local/state/dispatch/install-backup/`.
 
 ### Main machine: auto push
 

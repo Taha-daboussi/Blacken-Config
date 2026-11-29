@@ -82,6 +82,7 @@ for f in "$src"/agents/*.md; do link "$f" "$agents/$(basename "$f")"; done
 for f in "$src"/bin/*; do link "$f" "$bin/$(basename "$f")"; done
 link "$src/statusline/dispatch-segment.sh" "$bin/dispatch-statusline"
 link "$src/hooks/dispatch-main.sh" "$hooks/dispatch-main.sh"
+[ -f "$config/global/CLAUDE.md" ] && link "$config/global/CLAUDE.md" "$cfg/CLAUDE.md"
 
 optional=(
   "gh:PRs, reviews and feedback tasks"
