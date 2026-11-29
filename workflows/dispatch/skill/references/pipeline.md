@@ -91,7 +91,7 @@ When a section is missing or says `none`:
 `dispatch-step 1 intake` · Reads: `issues.md`
 
 1. Read the index, the task in your prompt, and the issue (the tool of "Issue tracker"). Read its comments too.
-2. Misses of the area: in `misses.md` next to the index (when it exists), read the lines whose area matches the paths that this task touches (`rg -n '<path>' <misses.md>`) and the last 5 lines.
+2. Misses of the area: in `misses.md` next to the index (when it exists), read the lines whose area matches the paths that this task touches (`rg -n '<path>' <misses.md>`) and the last 5 lines. When `dispatch-step 1` lists approved changes that are not live, a ledger `yes` of those ids is not in force: write them in `task.md` as "not live", give the step that they cover the rule text from the miss file, and tell the user in one line for each (id, branch, merges clean).
 3. Write `task.md`: the task word for word, the issue key and link, the spec links, the kind (bug or feature, UI or BE, from the task type), the BLACKFILE.md path, the worktree, the branch, and the misses of the area.
 4. Decide the plan step with the size rules of `references/planning.md`, unless the prompt says `--plan` or `--no-plan`. Write the reason in `report.md`.
 

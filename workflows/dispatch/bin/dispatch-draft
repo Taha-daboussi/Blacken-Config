@@ -8,9 +8,11 @@ dispatch-draft: try a learn-loop mitigation on a draft branch before the user sa
   dispatch-draft skill <id>              draft worktree of the skill source repo (a change to the skill, an agent, or a script)
   dispatch-draft blackfile <repo> <id>   draft worktree of the private config repo (a BLACKFILE rule of one repo)
   dispatch-draft apply <id>              user said yes: merge the BLACKFILE draft into the config repo; keep the skill
-                                         draft branch for the user to merge; remove the draft worktrees
+                                         draft branch for the user to merge and mark it approved; remove the draft worktrees
   dispatch-draft drop <id>               user said no: remove the draft worktrees and branches
   dispatch-draft show <id>               print the drafts of <id> as JSON lines
+  dispatch-draft pending                 list approved skill drafts that are not merged into the default branch of the
+                                         skill source repo; exit 1 when there is one
 
 Each command prints JSON. Pass its "skill_dir", "agents_dir" or "config_dir" to `dispatch-eval --skill/--agents/--config`.
 The live files (~/.claude/skills/dispatch, ~/.claude/agents, ~/.config/dispatch) stay unchanged until "apply".
@@ -123,6 +125,7 @@ $dirty"
               git -C "$top" branch -D "$br" >/dev/null
               echo "dispatch-draft: the skill draft $br has no change; removed it"
             else
+              git -C "$top" config "branch.$br.dispatch-approved" "$(date +%F)"
               echo "dispatch-draft: skill change is on branch $br of $top. The user merges it, then runs install.sh. Delete the branch after the merge."
             fi
             ;;
@@ -165,6 +168,24 @@ $dirty"
       fi
     fi
     ((found)) || die "no draft for $id"
+    ;;
+  pending)
+    (($# == 0)) || usage
+    { read -r top; read -r rel; } < <(skill_src)
+    def=$(default_branch "$top")
+    n=0
+    while read -r br; do
+      day=$(git -C "$top" config --get "branch.$br.dispatch-approved" || true)
+      [[ -n $day ]] || continue
+      git -C "$top" merge-base --is-ancestor "$br" "$def" && continue
+      clean=true
+      git -C "$top" merge-tree --write-tree "$def" "$br" >/dev/null 2>&1 || clean=false
+      jq -cn --arg id "${br#fix/dispatch-}" --arg br "$br" --arg top "$top" --arg day "$day" --argjson clean "$clean" \
+        --argjson ahead "$(git -C "$top" rev-list --count "$def..$br")" \
+        '{pending: "skill", id: $id, branch: $br, repo: $top, approved: $day, ahead: $ahead, merges_clean: $clean}'
+      n=$((n + 1))
+    done < <(git -C "$top" for-each-ref --format='%(refname:short)' 'refs/heads/fix/dispatch-*')
+    ((n == 0)) || exit 1
     ;;
   *) usage ;;
 esac
