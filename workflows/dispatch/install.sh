@@ -29,16 +29,49 @@ if [ ${#need[@]} -gt 0 ]; then
   exit 1
 fi
 
-link() {
-  local target=$1 path=$2
-  if [ -L "$path" ] && [ "$(readlink "$path")" = "$target" ]; then return; fi
+probe=$(mktemp -d)
+touch "$probe/f"
+if ln -s "$probe/f" "$probe/l" 2>/dev/null && [ -L "$probe/l" ]; then can_link=1; else can_link=; fi
+rm -rf "$probe"
+
+wrapper() {
+  local target=$1
+  case $target in "$HOME"/*) target="\$HOME${target#"$HOME"}" ;; esac
+  printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$target"
+}
+
+backup_old() {
+  local path=$1
   if [ -e "$path" ] || [ -L "$path" ]; then
     mkdir -p "$backups"
     mv "$path" "$backups/$(basename "$path")"
     echo "backup: $backups/$(basename "$path")"
   fi
-  ln -s "$target" "$path"
-  echo "linked: $path -> $target"
+}
+
+link() {
+  local target=$1 path=$2
+  if [ -L "$path" ] && [ "$(readlink "$path")" = "$target" ]; then return; fi
+  if [ -n "$can_link" ]; then
+    backup_old "$path"
+    ln -s "$target" "$path"
+    echo "linked: $path -> $target"
+  elif [ -d "$target" ]; then
+    backup_old "$path"
+    MSYS2_ARG_CONV_EXCL='*' cmd /c mklink /J "$(cygpath -w "$path")" "$(cygpath -w "$target")" >/dev/null
+    echo "junction: $path -> $target"
+  elif [ -x "$target" ]; then
+    [ -f "$path" ] && [ "$(cat "$path")" = "$(wrapper "$target")" ] && return
+    backup_old "$path"
+    wrapper "$target" >"$path"
+    chmod +x "$path"
+    echo "wrapper: $path -> $target"
+  else
+    cmp -s "$target" "$path" && return
+    backup_old "$path"
+    cp "$target" "$path"
+    echo "copied: $path <- $target"
+  fi
 }
 
 mkdir -p "$bin" "$skills" "$agents" "$hooks" "$config"
