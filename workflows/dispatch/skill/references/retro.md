@@ -42,7 +42,7 @@ The order is fixed: **analyse -> reproduce -> draft -> prove -> no regressions -
 6. **No regressions.** Run the old cases of the same step with the draft: `dispatch-eval <repo> --all --step <step> <draft flags>` for scope `one repo`, and `dispatch-eval --all-repos --step <step> --skill ... --agents ...` for scope `every repo`. Each old case that was caught must still be caught (one run each). A lost catch: back to the retro agent; the draft must keep it.
 7. **Ask.** Show the user each mitigation in 4 lines: the step and the cause, the change (file and line), the scope, and the proof (`before: missed, after: 2/2 caught, old cases: 5/5`). Ask yes or no for each one (`--wait`). The user's rule: never add or change a rule without asking.
 8. **Apply or drop.**
-   - Yes, skill or BLACKFILE draft: `dispatch-draft apply <id>`. A BLACKFILE draft merges into the private config repo. A skill draft stays on its branch: tell the user the branch; the user merges it and runs `install.sh`.
+   - Yes, skill or BLACKFILE draft: `dispatch-draft apply <id>`. A BLACKFILE draft merges into the private config repo. A skill draft stays on its branch: tell the user the branch; the user merges it and runs `install.sh`. When `git merge-tree` shows a conflict with the default branch, rebase the draft first and run its eval again. Until the merge, `dispatch-draft pending` lists it and each `dispatch-step 1` shows it.
    - Yes, product-repo check: start `dispatch --type be-feature` for it (`ui-feature` when the check is visible), with the miss file and `check.patch` as the spec.
    - No: `dispatch-draft drop <id>`.
    - `apply` refuses when the live config has changes that are not committed in the files of the draft, or when the merge fails. The draft branch stays. Show the user the files, and run `apply` again after the user commits them. Never `drop` an approved draft.
@@ -106,7 +106,7 @@ Run the cases of a step after each change to that step, also outside the learn l
 2026-01-15 | PR #12 | code | finder A | input missing | internal/orders | every repo | 2 pipeline: callers of main-changed helpers | before missed, after 2/2, old 4/4 | yes
 ```
 
-The fields are: the date, the PR or key, the kind, the step, the cause, the area, the scope, the mitigation kind and change, the proof, and the user's answer (`yes`, `no`, `already caught`).
+The fields are: the date, the PR or key, the kind, the step, the cause, the area, the scope, the mitigation kind and change, the proof, and the user's answer (`yes`, `no`, `already caught`). For a skill draft, `yes` is written `yes (not live: <branch>)`; the pane of the next retro of that repo changes it to `yes` when `dispatch-draft pending` no longer lists it. The `dispatch --type retro` summary also runs `dispatch-draft pending` and lists each result first.
 
 At intake, the pane reads the lines whose area matches the paths of the task (`rg -n '<path>' <cfg>/misses.md`) and the last 5 lines.
 

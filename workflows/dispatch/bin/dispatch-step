@@ -128,4 +128,10 @@ if ((waiting)) && [[ $wait_msg != "$prev_msg" ]]; then
     echo "dispatch-step: claude-tg not installed; no ping sent" >&2
   fi
 fi
+if [[ $n == 1 ]] && command -v dispatch-draft >/dev/null; then
+  if ! out=$(dispatch-draft pending 2>&1); then
+    echo "dispatch-step: approved learn-loop changes that are NOT live (the user must merge them, then run install.sh):"
+    jq -r '"  \(.id): branch \(.branch), \(.ahead) commit(s), merges clean: \(.merges_clean)"' <<<"$out" 2>/dev/null || echo "$out"
+  fi
+fi
 echo "dispatch-step: $n/10 $label$( ((waiting)) && echo " (waiting: $wait_msg)")"
