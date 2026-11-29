@@ -24,12 +24,13 @@ if ! out=$(git rebase -q "origin/$branch" 2>&1); then
   fail "rebase on origin/$branch failed in $repo: $why; the local commits stay, fix them by hand"
 fi
 
+config_sync=0
+if git -C "${XDG_CONFIG_HOME:-$HOME/.config}/dispatch" remote get-url origin >/dev/null 2>&1; then
+  ./workflows/dispatch/bin/dispatch-config-sync || config_sync=$?
+fi
+
 out=$(./workflows/dispatch/install.sh --no-hook 2>&1) || fail "workflows/dispatch/install.sh failed: $(tail -n1 <<<"$out")"
 grep -E '^(linked|backup|junction|wrapper|copied):' <<<"$out"
 out=$(./tools/claude-tg/install.sh "$bin" 2>&1) || fail "tools/claude-tg/install.sh failed: $(tail -n1 <<<"$out")"
 rm -f "$err"
-
-command -v dispatch-config-sync >/dev/null || PATH=$bin:$PATH
-if git -C "${XDG_CONFIG_HOME:-$HOME/.config}/dispatch" remote get-url origin >/dev/null 2>&1; then
-  dispatch-config-sync
-fi
+exit "$config_sync"
