@@ -29,7 +29,8 @@ tools/        the repo scripts and the auto push units
 - `tools/`
   - `sync.sh`: copies the current settings into the repo
   - `install.sh`: copies the repo settings onto a machine
-  - `autopush.sh` and `systemd/`: the auto push
+  - `autopush.sh` and `systemd/`: the auto push (laptop). It commits the herdr settings, then runs `autopull.sh`, then pushes.
+  - `autopull.sh` and `systemd/blacken-config-autopull.*`: every 15 minutes on the other machines. It rebases on `origin`, runs `workflows/dispatch/install.sh --no-hook` and `tools/claude-tg/install.sh`, then `dispatch-config-sync`. A failure goes to `~/.local/state/dispatch/sync-error-skill`, and the dispatch hook shows it. Set `DISPATCH_BIN_DIR` and `CLAUDE_CONFIG_DIR` in a unit drop-in when the machine uses other folders.
   - `claude-tg/`: sends Telegram messages and files from Claude panes and services (see its README)
 
 Not saved: logs, sockets, sessions, window state, telemetry, and the mods that ship with Herdr.

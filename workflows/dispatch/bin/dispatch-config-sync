@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -uo pipefail
+config=${XDG_CONFIG_HOME:-$HOME/.config}/dispatch
+state=${XDG_STATE_HOME:-$HOME/.local/state}/dispatch
+err=$state/sync-error-config
+mkdir -p "$state"
+
+case ${1:-} in
+  -h|--help) echo "dispatch-config-sync: commit the changes of $config, pull with rebase, and push. On a conflict or a possible secret it changes nothing on the remote, writes $err, and exits 1."; exit 0 ;;
+esac
+
+fail() {
+  printf 'dispatch-config-sync: %s\n' "$1" | tee "$err" >&2
+  command -v notify-send >/dev/null && notify-send -u critical "dispatch-config-sync" "$1" 2>/dev/null
+  exit 1
+}
+
+git -C "$config" rev-parse --git-dir >/dev/null 2>&1 || fail "$config is not a git repo; clone the dispatch config repo there first"
+cd "$config"
+git remote get-url origin >/dev/null 2>&1 || fail "$config has no origin remote"
+[[ -d .git/rebase-merge || -d .git/rebase-apply ]] && fail "a rebase is open in $config; finish or abort it by hand"
+
+if [[ -n $(git status --porcelain) ]]; then
+  git add -A
+  pattern='BEGIN [A-Z ]*PRIVATE KEY|ssh-(rsa|ed25519) AAAA|sk-ant-[A-Za-z0-9_-]{10}|gh[pousr]_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9_]{20}|AKIA[0-9A-Z]{16}|xox[abpr]-[A-Za-z0-9-]{10}|eyJhbGciOi|[0-9]{8,10}:AA[A-Za-z0-9_-]{33}'
+  if hits=$(git diff --cached -U0 | grep '^+' | grep -v '^+++' | grep -En "$pattern"); then
+    git reset -q
+    printf '%s\n' "$hits" | cut -c1-120 >&2
+    fail "possible secret in $config, nothing committed; check: git -C $config diff"
+  fi
+  git commit -qm "sync: $(hostname -s 2>/dev/null || hostname)" || fail "git commit failed in $config"
+fi
+
+git fetch -q origin || fail "git fetch failed in $config (network?)"
+branch=$(git symbolic-ref --short HEAD) || fail "$config is not on a branch"
+if git rev-parse -q --verify "origin/$branch" >/dev/null; then
+  git rev-parse -q --verify HEAD >/dev/null || git checkout -q -B "$branch" "origin/$branch" || fail "checkout of origin/$branch failed in $config"
+  if ! out=$(git rebase -q "origin/$branch" 2>&1); then
+    files=$(git diff --name-only --diff-filter=U | sort -u | tr '\n' ' ')
+    [[ -d .git/rebase-merge || -d .git/rebase-apply ]] && git rebase --abort
+    [[ -n $files ]] && why="conflict in $files" || why=$(tail -n1 <<<"$out")
+    fail "rebase on origin/$branch failed in $config: $why; the local commits stay, fix them by hand"
+  fi
+  ahead=$(git rev-list "origin/$branch..HEAD")
+else
+  ahead=$(git rev-list HEAD 2>/dev/null)
+fi
+if [[ -n $ahead ]]; then
+  git push -q origin "$branch" || fail "git push failed in $config"
+fi
+rm -f "$err"

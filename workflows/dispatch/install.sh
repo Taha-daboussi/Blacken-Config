@@ -2,7 +2,7 @@
 set -euo pipefail
 src="$(cd "$(dirname "$0")" && pwd)"
 stamp="$(date +%s)"
-bin="$HOME/.local/bin"
+bin="${DISPATCH_BIN_DIR:-$HOME/.local/bin}"
 cfg=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 skills="$cfg/skills"
 agents="$cfg/agents"
@@ -14,7 +14,7 @@ add_hook=1
 for a in "$@"; do
   case $a in
     --no-hook) add_hook= ;;
-    -h|--help) echo "install.sh [--no-hook]: link the dispatch skill, agents and scripts; --no-hook does not add the dispatch-context SessionStart hook to $settings"; exit 0 ;;
+    -h|--help) echo "install.sh [--no-hook]: link the dispatch skill, agents and scripts into $bin (DISPATCH_BIN_DIR) and $cfg; --no-hook does not add the dispatch-context SessionStart hook to $settings"; exit 0 ;;
     *) echo "install.sh: unknown argument $a" >&2; exit 2 ;;
   esac
 done
@@ -46,9 +46,7 @@ chmod 700 "$config"
 link "$src/skill" "$skills/dispatch"
 for s in grilling domain-modeling grill-with-docs; do link "$src/skills/$s" "$skills/$s"; done
 for f in "$src"/agents/*.md; do link "$f" "$agents/$(basename "$f")"; done
-for f in dispatch dispatch-pick-tab dispatch-move-tab dispatch-close dispatch-stats dispatch-step dispatch-ui-diff dispatch-pr-overlap dispatch-eval dispatch-draft dispatch-guard-expected dispatch-guard-role dispatch-wt-check dispatch-rule-scan dispatch-context dispatch-title dispatch-count dispatch-queue; do
-  link "$src/bin/$f" "$bin/$f"
-done
+for f in "$src"/bin/*; do link "$f" "$bin/$(basename "$f")"; done
 link "$src/statusline/dispatch-segment.sh" "$bin/dispatch-statusline"
 link "$src/hooks/dispatch-main.sh" "$hooks/dispatch-main.sh"
 
