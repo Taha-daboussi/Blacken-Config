@@ -25,7 +25,7 @@ if ! out=$(git rebase -q "origin/$branch" 2>&1); then
 fi
 
 out=$(./workflows/dispatch/install.sh --no-hook 2>&1) || fail "workflows/dispatch/install.sh failed: $(tail -n1 <<<"$out")"
-grep -E '^(linked|backup):' <<<"$out"
+grep -E '^(linked|backup|junction|wrapper|copied):' <<<"$out"
 out=$(./tools/claude-tg/install.sh "$bin" 2>&1) || fail "tools/claude-tg/install.sh failed: $(tail -n1 <<<"$out")"
 rm -f "$err"
 

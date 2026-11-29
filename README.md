@@ -8,7 +8,7 @@ My settings, Claude Code parts, and workflows: Herdr (the terminal app `herdr` a
 config/       app settings, copied to ~/.config
 claude/       Claude Code parts, copied to ~/.claude
 workflows/    Claude Code workflows, each with its own README and install.sh
-tools/        the repo scripts and the auto push units
+tools/        the repo scripts and the sync units (systemd, Windows)
 ```
 
 - `config/herdr/` goes to `~/.config/herdr`
@@ -31,6 +31,7 @@ tools/        the repo scripts and the auto push units
   - `install.sh`: copies the repo settings onto a machine
   - `autopush.sh` and `systemd/`: the auto push (laptop). It commits the herdr settings, then runs `autopull.sh`, then pushes.
   - `autopull.sh` and `systemd/blacken-config-autopull.*`: every 15 minutes on the other machines. It rebases on `origin`, runs `workflows/dispatch/install.sh --no-hook` and `tools/claude-tg/install.sh`, then `dispatch-config-sync`. A failure goes to `~/.local/state/dispatch/sync-error-skill`, and the dispatch hook shows it. Set `DISPATCH_BIN_DIR` and `CLAUDE_CONFIG_DIR` in a unit drop-in when the machine uses other folders.
+  - `windows/`: the same auto pull on Windows (Git Bash), as a hidden scheduled task
   - `claude-tg/`: sends Telegram messages and files from Claude panes and services (see its README)
 
 Not saved: logs, sockets, sessions, window state, telemetry, and the mods that ship with Herdr.
@@ -44,23 +45,78 @@ git add -A && git commit -m "chore: sync settings" && git push
 
 `sync.sh` writes `__HOME__` in place of your home folder path.
 
-## Auto push
+## Sync between machines
+
+Two repos keep every machine on the same dispatch skill and the same project rules:
+
+| What | Repo | Folder on each machine | Who writes |
+|---|---|---|---|
+| Herdr settings, the dispatch skill, agents and scripts, `claude-tg` | this repo | `~/Blacken-Config` | the main machine (auto push) and merged PRs |
+| The private project rules (`BLACKFILE.md`, chunks, misses, evals) | a private repo, for example `dispatch-config` | `~/.config/dispatch` | every machine |
+
+Every 15 minutes each machine runs `tools/autopull.sh`:
+
+1. Rebase this repo on `origin`. It stops when the repo has changes that are not committed.
+2. Run `workflows/dispatch/install.sh --no-hook` and `tools/claude-tg/install.sh`. They link only what is new or changed.
+3. Run `dispatch-config-sync` when `~/.config/dispatch` has an `origin` remote: commit the local changes, rebase on `origin`, push.
+
+When a step fails (a conflict, a possible secret, no network), nothing goes to the remote, and the error goes to `~/.local/state/dispatch/sync-error-skill` or `sync-error-config`. The dispatch hook shows it at the start of each Claude session on that machine. Fix it by hand; the next run removes the file.
+
+The project rules write machine paths as `<main>` (the main checkout of the repo) and `<main>/../<folder>`. The hook prints the real `<main>` of the machine. Each machine keeps its real main checkout in `~/.config/dispatch/<repo>/local.md` (``- Main checkout: `<path>` ``), which the private repo ignores.
+
+### Main machine: auto push
 
 A systemd user service pushes each settings change to GitHub.
 
 - `blacken-config-autopush.path` starts the push a few seconds after a watched file or folder changes.
 - `blacken-config-autopush.timer` also runs it every 15 minutes. This catches changes inside mod folders and in `workflows/`.
-- `autopush.sh` runs `sync.sh`, checks the new lines for secrets, commits, and pushes. If it finds a possible secret, it pushes nothing and shows a desktop alert.
+- `autopush.sh` runs `sync.sh`, checks the new lines for secrets, commits, runs `autopull.sh`, and pushes. If it finds a possible secret, it pushes nothing and shows a desktop alert.
 
 The service expects the repo at `~/Blacken-Config`. Turn it on:
 
 ```sh
-ln -sf "$PWD"/tools/systemd/* ~/.config/systemd/user/
+ln -sf "$PWD"/tools/systemd/blacken-config-autopush.* ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now blacken-config-autopush.path blacken-config-autopush.timer
 ```
 
 See the log: `journalctl --user -u blacken-config-autopush.service`
+
+### Other Linux machines: auto pull
+
+```sh
+cp tools/systemd/blacken-config-autopull.* ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now blacken-config-autopull.timer
+```
+
+The systemd `PATH` is short, and the unit expects the repo at `~/Blacken-Config`. When the machine uses other folders, or `claude` is in `~/.local/bin`, add a drop-in `~/.config/systemd/user/blacken-config-autopull.service.d/local.conf`:
+
+```ini
+[Service]
+ExecStart=
+ExecStart=%h/<repo folder>/tools/autopull.sh
+Environment=DISPATCH_BIN_DIR=%h/<bin folder>
+Environment=CLAUDE_CONFIG_DIR=%h/<claude config folder>
+Environment=PATH=%h/<bin folder>:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+```
+
+Turn on lingering (`loginctl enable-linger $USER`) so the timer also runs with no login. See the log: `journalctl --user -u blacken-config-autopull.service`
+
+### Windows: auto pull
+
+Use Git for Windows. Clone this repo to `%USERPROFILE%\Blacken-Config`, then run `tools\windows\install-autopull.cmd`. It makes the scheduled task `blacken-config-autopull` (every 15 minutes), which starts `tools/autopull.sh` through `autopull.vbs` with no window. The log is `~/.local/state/dispatch/autopull.log`.
+
+Windows without Developer Mode cannot make symbolic links. The installers then use a junction for each folder, a small wrapper script for each script (`exec "<real path>" "$@"`), and a copy for each agent file. They change a file only when its content is new.
+
+### The private rules repo on a new machine
+
+1. Back up the old folder: `mv ~/.config/dispatch ~/.config/dispatch.old`.
+2. Clone the private repo to `~/.config/dispatch` and `chmod 700` it.
+3. Write `~/.config/dispatch/<repo>/local.md` for each repo that has a main checkout on this machine.
+4. Compare the old folder with the clone. Put each newer rule into the repo by a normal commit; never copy an old folder over the clone.
+
+A machine that is logged in to another GitHub account cannot see the private repo. Give it a deploy key for that repo only: `ssh-keygen -t ed25519 -f ~/.ssh/dispatch-config`, add the `.pub` file in the repo settings with write access, clone with `git@github.com:...`, and run `git config core.sshCommand "ssh -i ~/.ssh/dispatch-config -o IdentitiesOnly=yes"` in the clone.
 
 ## Install on a new machine
 
@@ -70,4 +126,5 @@ See the log: `journalctl --user -u blacken-config-autopush.service`
 4. Install the plugins in `config/herdr/plugins.txt`.
 5. Add the session namer to `~/.claude/settings.json` as a `UserPromptSubmit` hook: `bash "$HOME/.claude/hooks/session-namer.sh"`.
 6. Optional: run `workflows/dispatch/install.sh`.
-7. Restart `herdr-app`.
+7. Turn on the sync for this machine ("Sync between machines").
+8. Restart `herdr-app`.
