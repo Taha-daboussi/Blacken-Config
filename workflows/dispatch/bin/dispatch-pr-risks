@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+dir=${1:?usage: dispatch-pr-risks <task dir> [<pr number> | <body file>]}
+src=${2:-$dir/pr-body.md}
+plan=$dir/plan.md
+[ -f "$plan" ] || { echo "dispatch-pr-risks: no plan.md in $dir, nothing to check"; exit 0; }
+list=$(awk '/^#+ Risks against the base/{f=1;next} f&&/^#/{f=0} f' "$plan")
+bullets=$(grep -E '^[[:space:]]*- ' <<<"$list" || true)
+if [ -z "$bullets" ]; then
+  echo "dispatch-pr-risks: plan.md has no 'Risks against the base' list (write '- none' when there is none)"
+  exit 1
+fi
+if grep -qiE '^[[:space:]]*-[[:space:]]+none[[:space:].]*$' <<<"$bullets"; then
+  echo "dispatch-pr-risks: no risks against the base"
+  exit 0
+fi
+if [[ $src =~ ^[0-9]+$ ]]; then body=$(gh pr view "$src" --json body -q .body); else body=$(cat "$src"); fi
+fail=0
+while IFS= read -r line; do
+  id=$(grep -oE '^[[:space:]]*-[[:space:]]+R[0-9]+' <<<"$line" | grep -oE 'R[0-9]+' || true)
+  if [ -z "$id" ]; then echo "plan.md risk with no R id: $line"; fail=1; continue; fi
+  grep -qE "(^|[^A-Za-z0-9])$id([^0-9]|$)" <<<"$body" || { echo "not in the PR body: $id"; fail=1; }
+done <<<"$bullets"
+exit $fail
