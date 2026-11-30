@@ -74,18 +74,79 @@ const rowHeight = size => Math.ceil(size * 1.8), charWidth = size => size * 0.64
 // Text draws a tab as nothing: pad each to the next 4-column stop.
 const untab = (text) => text.replace(/[^\t]*\t/g, (s) => s.slice(0, -1).padEnd((s.length - 1) - (s.length - 1) % 4 + 4));
 
+const GH = {
+  add: "#2ea04326", addGutter: "#3fb9504d", addWord: "#2ea04366", addSign: "#3fb950",
+  del: "#f851491a", delGutter: "#f851494d", delWord: "#f8514966", delSign: "#f85149",
+  hunk: "#388bfd1a", hunkGutter: "#388bfd33",
+};
+
+const tokens = (text) => text.match(/\w+|\s+|[^\w\s]/gu) ?? [];
+
+function keptTokens(x, y) {
+  const n = x.length, m = y.length, keepX = new Array(n).fill(false), keepY = new Array(m).fill(false);
+  if (!n || !m || n * m > 40000) return [keepX, keepY];
+  const dp = new Uint16Array((n + 1) * (m + 1)), w = m + 1;
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+    dp[i * w + j] = x[i] === y[j] ? dp[(i + 1) * w + j + 1] + 1 : Math.max(dp[(i + 1) * w + j], dp[i * w + j + 1]);
+  for (let i = 0, j = 0; i < n && j < m;) {
+    if (x[i] === y[j]) { keepX[i++] = true; keepY[j++] = true; }
+    else if (dp[(i + 1) * w + j] >= dp[i * w + j + 1]) i++;
+    else j++;
+  }
+  return [keepX, keepY];
+}
+
+function segments(all, start, keep) {
+  const parts = [];
+  all.forEach((token, i) => {
+    const hit = i >= start && i < start + keep.length && !keep[i - start] && /\S/.test(token);
+    const last = parts[parts.length - 1];
+    if (last && last.hit === hit) last.text += token; else parts.push({ text: token, hit });
+  });
+  return parts;
+}
+
+function wordDiff(a, b) {
+  const x = tokens(a.text), y = tokens(b.text);
+  let start = 0;
+  while (start < x.length && start < y.length && x[start] === y[start]) start++;
+  let end = 0;
+  while (end < x.length - start && end < y.length - start && x[x.length - 1 - end] === y[y.length - 1 - end]) end++;
+  const [keepX, keepY] = keptTokens(x.slice(start, x.length - end), y.slice(start, y.length - end));
+  const a2 = segments(x, start, keepX), b2 = segments(y, start, keepY);
+  const same = a2.filter((p) => !p.hit).reduce((n, p) => n + p.text.trim().length, 0);
+  const longest = Math.max(a.text.trim().length, b.text.trim().length);
+  if (!longest || same / longest < 0.4) return;
+  if (a2.some((p) => p.hit)) a.parts = a2;
+  if (b2.some((p) => p.hit)) b.parts = b2;
+}
+
+function markWords(rows) {
+  for (let i = 0; i < rows.length;) {
+    if (rows[i].kind !== "-") { i++; continue; }
+    let j = i;
+    while (j < rows.length && rows[j].kind === "-") j++;
+    let k = j;
+    while (k < rows.length && rows[k].kind === "+") k++;
+    for (let p = 0; p < Math.min(j - i, k - j); p++) wordDiff(rows[i + p], rows[j + p]);
+    i = Math.max(j, k);
+  }
+}
+
 // Numbers each diff line once, so a frame only draws the rows on screen.
 function diffRows(lines) {
   let old = 0, next = 0;
-  return lines.map((line) => {
+  const rows = lines.map((line) => {
     const match = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line);
     if (match) { old = +match[1]; next = +match[2]; return { kind: "@", text: line }; }
-    const kind = line[0];
-    if (kind === "-") return { kind, number: old++, text: untab(line.slice(1)) || " " };
-    if (kind === "+") return { kind, number: next++, text: untab(line.slice(1)) || " " };
-    if (kind === " ") { old++; return { kind, number: next++, text: untab(line.slice(1)) || " " }; }
+    const kind = line[0], text = untab(line.slice(1)) || " ";
+    if (kind === "-") return { kind, old: old++, text };
+    if (kind === "+") return { kind, next: next++, text };
+    if (kind === " ") return { kind, old: old++, next: next++, text };
     return { kind: "", text: line };
   });
+  markWords(rows);
+  return rows;
 }
 
 export default class Changes extends View {
@@ -251,7 +312,7 @@ export default class Changes extends View {
   setLines(lines) {
     this.rows = diffRows(lines);
     this.longest = Math.max(0, ...this.rows.map(row => displayColumns(row.text)));
-    this.gutterChars = Math.max(4, String(Math.max(0, ...this.rows.map(row => row.number ?? 0))).length);
+    this.gutterChars = Math.max(3, String(Math.max(0, ...this.rows.map(row => Math.max(row.old ?? 0, row.next ?? 0)))).length);
   }
 
   pick(path, cx) {
@@ -283,14 +344,40 @@ export default class Changes extends View {
     cx.notify();
   }
 
-  gutter(size) { return Math.ceil(this.gutterChars * charWidth(size)) + 2; }
+  gutter(size) { return Math.ceil(this.gutterChars * charWidth(size)) + 18; }
 
-  diffRow({ kind, number, text }, t, size) {
-    const height = rowHeight(size);
-    if (kind === "@") return div().w_full().px(12).h(height).flex_none().truncate().bg(t.raised).text_color(t.dim).child(text);
-    return h_flex().w_full().h(height).flex_none().gap(10).when(kind === "+", (e) => e.bg(t.ansi2 + "18")).when(kind === "-", (e) => e.bg(t.ansi1 + "18"))
-      .child(div().w(this.gutter(size)).flex_none().text_right().text_color(t.dim).child(number === undefined ? "" : String(number)))
-      .child(div().flex_1().min_w(0).truncate().child(text));
+  signWidth(size) { return Math.ceil(charWidth(size) * 2) + 6; }
+
+  diffRow({ kind, old, next, text, parts }, t, size) {
+    const height = rowHeight(size), g = this.gutter(size), add = kind === "+", del = kind === "-";
+    if (kind === "@") return h_flex().w_full().h(height).flex_none().bg(GH.hunk).text_color(t.dim)
+      .child(div().w(2 * g).h_full().flex_none().bg(GH.hunkGutter))
+      .child(div().flex_1().min_w(0).pl(this.signWidth(size)).truncate().child(text));
+    const line = add ? GH.add : del ? GH.del : null, gut = add ? GH.addGutter : del ? GH.delGutter : null, word = add ? GH.addWord : GH.delWord;
+    const num = (n) => div().w(g).h_full().flex_none().pr(8).flex().items_center().justify_end().text_color(t.dim).when(Boolean(gut), (e) => e.bg(gut)).child(n === undefined ? "" : String(n));
+    return h_flex().w_full().h(height).flex_none().when(Boolean(line), (e) => e.bg(line))
+      .child(num(old)).child(num(next))
+      .child(div().w(this.signWidth(size)).flex_none().flex().justify_center().text_color(add ? GH.addSign : del ? GH.delSign : t.dim).child(add ? "+" : del ? "-" : ""))
+      .child(parts
+        ? h_flex().flex_1().min_w(0).h_full().overflow_hidden().children(parts.map((p) => div().flex_none().whitespace_nowrap().when(p.hit, (e) => e.bg(word).rounded(3)).child(p.text)))
+        : div().flex_1().min_w(0).truncate().child(text));
+  }
+
+  fileHeader(t) {
+    const file = this.files.find((f) => f.path === this.open);
+    if (!file) return null;
+    const parts = file.path.split("/"), name = parts.pop(), total = file.add + file.del;
+    const greens = total ? Math.round(5 * file.add / total) : 0, reds = total ? 5 - greens : 0;
+    const color = file.status === "A" ? GH.addSign : file.status === "D" || file.status === "U" ? GH.delSign : t.blocked;
+    return h_flex().id("changes-file-header").h(34).flex_none().px(12).gap(8).items_center().bg(t.raised).border_b(1).border_color(t.border)
+      .child(div().px(5).rounded(4).border_1().border_color(color).text_size(10).text_color(color).child(file.status))
+      .child(h_flex().flex_1().min_w(0).child(div().min_w(0).truncate().text_color(t.dim).child(parts.length ? parts.join("/") + "/" : "")).child(div().flex_none().font_semibold().child(name)))
+      .when(file.binary, (e) => e.child(div().text_size(11).text_color(t.dim).child("binary")))
+      .when(!file.binary, (e) => e
+        .child(div().text_size(11).text_color(GH.addSign).child(`+${file.add}`))
+        .child(div().text_size(11).text_color(GH.delSign).child(`−${file.del}`))
+        .child(h_flex().gap(1).children([0, 1, 2, 3, 4].map((i) => div().w(7).h(7).rounded(1).bg(i < greens ? GH.addSign : i < greens + reds ? GH.delSign : t.border)))))
+      .child(div().id("changes-file-close").w(20).h(20).flex().items_center().justify_center().rounded(4).cursor_pointer().text_color(t.dim).hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.pick(file.path, cx)).child("×"));
   }
 
   render(cx) {
@@ -317,9 +404,10 @@ export default class Changes extends View {
       })).when(!this.files.length, (e) => e.child(div().p(8).text_color(t.dim).child(this.error || (this.loading ? "Loading changes…" : this.root ? "No uncommitted changes" : "No folder")))))
         .child(Scrollbar.vertical("changes-list").absolute().inset_0()))
       .when(this.limited, el => el.child(div().px(12).py(4).text_size(11).text_color(t.dim).child("Showing the first 1,000 changed files")))
+      .when(Boolean(this.open && this.files.some((f) => f.path === this.open)), (e) => e.child(this.fileHeader(t)))
       .child(div().flex_1().min_h(0).relative().font_family(settings().font_family ?? "JetBrains Mono").text_size(size)
         .child(div().id("changes-diff-x").size_full().overflow_x_scrollbar()
-          .child(div().w_full().min_w(Math.max(300, this.longest * charWidth(size) + this.gutter(size) + 20)).h_full().child(v_virtual_list("changes-diff", this.rows.length, rowHeight(size), (i) => String(i),
+          .child(div().w_full().min_w(Math.max(300, this.longest * charWidth(size) + 2 * this.gutter(size) + this.signWidth(size) + 20)).h_full().child(v_virtual_list("changes-diff", this.rows.length, rowHeight(size), (i) => String(i),
             (range) => this.rows.slice(range.start, range.end).map((row) => this.diffRow(row, t, size))).size_full())))
         .child(Scrollbar.vertical("changes-diff").viewport_from_layout().absolute().inset_0())
         .when(!this.open && this.files.length > 0, (e) => e.child(div().absolute().top(6).px(12).text_size(11).text_color(t.dim).child("Select a file to view its changes"))))
