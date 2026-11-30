@@ -64,7 +64,7 @@ When a step fails (a conflict, a possible secret, no network), nothing goes to t
 
 The project rules write machine paths as `<main>` (the main checkout of the repo) and `<main>/../<folder>`. The hook prints the real `<main>` of the machine. Each machine keeps its real main checkout in `~/.config/dispatch/<repo>/local.md` (``- Main checkout: `<path>` ``), which the private repo ignores.
 
-Edit the global `CLAUDE.md` and `REVIEW.md` in `~/.config/dispatch/global/`. On Linux the files in `~/.claude/` are links to them. On Windows it is a copy: the next run replaces a changed copy and moves the old one to `~/.local/state/dispatch/install-backup/`.
+Edit the global `CLAUDE.md` and `REVIEW.md` in `~/.config/dispatch/global/`. On Linux the files in `~/.claude/` are links to them. On Windows they are copies: the next run replaces a changed copy and moves the old one to `~/.local/state/dispatch/install-backup/`.
 
 ### Main machine: auto push
 
