@@ -17,6 +17,7 @@ images play in the pane. In a herdr app pane, the card, where and appendix image
 panel on the right (scroll and zoom there) while the video plays in the pane.
 --window, or any other terminal, opens them in mpv and imv windows.
 Keys: space pause, q next part. Images: space or > next, < back, q quit.
+While it plays, the herdr app Videos list shows it under "Playing now", with Pause and Go to.
 EOF
   exit 2
 }
@@ -26,6 +27,7 @@ cache=${XDG_CACHE_HOME:-$HOME/.cache}/dispatch-watch
 remote_data='.local/share/dispatch'
 state=${XDG_STATE_HOME:-$HOME/.local/state}/dispatch
 watched_file=$state/watched
+playing_dir=$state/playing
 
 machines() {
   command -v herdr >/dev/null || return 0
@@ -206,7 +208,7 @@ play() {
   if ((!window)) && panel "$dir"; then
     kitty_size=()
     pane_size
-    [[ -f $dir/video.mp4 ]] && mpv --really-quiet --vo=kitty "${kitty_size[@]}" "$dir/video.mp4"
+    [[ -f $dir/video.mp4 ]] && mpv --really-quiet "${ipc[@]}" --vo=kitty "${kitty_size[@]}" "$dir/video.mp4"
     return 0
   fi
   for f in card where; do [[ -f $dir/$f.png ]] && imgs+=("$dir/$f.png"); done
@@ -221,13 +223,13 @@ play() {
     fi
   fi
   if ((window)); then
-    [[ -f $dir/video.mp4 ]] && mpv --really-quiet --force-window=yes "$dir/video.mp4"
+    [[ -f $dir/video.mp4 ]] && mpv --really-quiet "${ipc[@]}" --force-window=yes "$dir/video.mp4"
     ((${#imgs[@]})) && imv "${imgs[@]}"
   else
     kitty_size=()
     pane_size
-    [[ -f $dir/video.mp4 ]] && mpv --really-quiet --vo=kitty "${kitty_size[@]}" "$dir/video.mp4"
-    ((${#imgs[@]})) && mpv --really-quiet --vo=kitty "${kitty_size[@]}" --image-display-duration=inf "${imgs[@]}"
+    [[ -f $dir/video.mp4 ]] && mpv --really-quiet "${ipc[@]}" --vo=kitty "${kitty_size[@]}" "$dir/video.mp4"
+    ((${#imgs[@]})) && mpv --really-quiet "${ipc[@]}" --vo=kitty "${kitty_size[@]}" --image-display-duration=inf "${imgs[@]}"
   fi
 }
 
@@ -254,7 +256,7 @@ if [[ -z $task ]]; then
   exit
 fi
 
-for t in mpv ffmpeg ffprobe; do command -v "$t" >/dev/null || { echo "dispatch-watch: $t is missing; install it" >&2; exit 1; }; done
+for t in mpv ffmpeg ffprobe jq; do command -v "$t" >/dev/null || { echo "dispatch-watch: $t is missing; install it" >&2; exit 1; }; done
 src_label='' src_target='' src_dir=''
 find_pack
 name=$(basename "$src_dir")
@@ -269,8 +271,18 @@ else
   mv "$dir.new" "$dir"
 fi
 echo "dispatch-watch: $name ($src_label)"
-mkdir -p "$state"
-echo "$src_label/$name@$(pack_time "$dir")" >>"$watched_file"
+mkdir -p "$state" "$playing_dir"
+id="$src_label/$name@$(pack_time "$dir")"
+echo "$id" >>"$watched_file"
+playing=$playing_dir/$$.json
+sock=$playing_dir/$$.sock
+ipc=(--input-ipc-server="$sock")
+trap 'rm -f "$playing" "$sock"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+jq -cn --arg id "$id" --arg task "$name" --arg terminal "${HC_TERMINAL_ID:-}" --arg sock "$sock" --argjson pid $$ \
+  '{id: $id, task: $task, terminal: $terminal, sock: $sock, pid: $pid}' >"$playing"
 kitty_term || window=1
 ((window)) && { command -v imv >/dev/null || { echo "dispatch-watch: imv is missing; install it" >&2; exit 1; }; }
 play "$dir"
