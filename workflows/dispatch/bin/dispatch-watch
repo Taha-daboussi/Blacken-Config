@@ -9,9 +9,12 @@ dispatch-watch: watch the visual pack (video, card, where, appendix) of a dispat
   dispatch-watch <task> [--window]    copy the pack of <task> here and play it
   dispatch-watch --json               one JSON line for each pack: machine, task, key, title, phase,
                                       repo, time, id, watched (the herdr app Videos list reads this)
+  dispatch-watch --sync               copy each new or changed pack of the herdr machines to this
+                                      computer, newest first, and drop the copies of removed packs
 
-<task> is an issue key or a part of the task folder name (DAWN-213, pr-251). The pack of a task on a
-herdr machine is copied over ssh first, so the sound plays on this computer.
+<task> is an issue key or a part of the task folder name (DAWN-213, pr-251). A pack of a herdr machine
+plays from its local copy (made by --sync, which the herdr app runs after each Videos poll); with no
+local copy yet, it is copied over ssh first. The sound always plays on this computer.
 In a terminal with Kitty graphics (Ghostty, Kitty, a herdr pane in one of them), the video and the
 images play in the pane. In a herdr app pane, the card, where and appendix images open in a herdr-md
 panel on the right (scroll and zoom there) while the video plays in the pane.
@@ -110,6 +113,45 @@ pick_one() {
   fi
 }
 
+fetch() {
+  local target=$1 src=$2 dest=$3 tmp
+  mkdir -p "$cache/.tmp" "${dest%/*}"
+  tmp=$(mktemp -d "$cache/.tmp/XXXXXX") || return 1
+  if ! scp -q -p -o BatchMode=yes -r "$target:$src/visual/." "$tmp/" </dev/null; then
+    rm -rf "$tmp"
+    return 1
+  fi
+  chmod 755 "$tmp"
+  rm -rf "$dest"
+  mv "$tmp" "$dest"
+}
+
+sync_packs() {
+  command -v jq >/dev/null || { echo "dispatch-watch: jq is missing; install it" >&2; exit 1; }
+  mkdir -p "$cache"
+  exec 9>"$cache/.sync.lock"
+  flock -n 9 || { echo "dispatch-watch: another --sync runs" >&2; return 0; }
+  find "$cache/.tmp" -mindepth 1 -maxdepth 1 -mmin +60 -exec rm -rf {} + 2>/dev/null
+  local label target out time name d fail=0
+  local -A keep
+  while IFS=$'\t' read -r label target; do
+    out=$(ssh -o BatchMode=yes -o ConnectTimeout=8 "$target" python3 - "$remote_data" <<<"$pack_py") || { echo "dispatch-watch: $label: not reachable" >&2; fail=1; continue; }
+    keep=()
+    while IFS=$'\t' read -r time name; do
+      [[ $name =~ ^[A-Za-z0-9._-]+$ ]] || continue
+      keep[$name]=1
+      [[ $(pack_time "$cache/$label/$name") == "$time" ]] && continue
+      fetch "$target" "$remote_data/$name" "$cache/$label/$name" || { echo "dispatch-watch: copy of $name from $label failed" >&2; fail=1; }
+    done < <([[ -n $out ]] && jq -r '[.time, .task] | @tsv' <<<"$out" | sort -rn)
+    for d in "$cache/$label"/*/; do
+      [[ -d $d ]] || continue
+      d=${d%/}
+      [[ -n ${keep[${d##*/}]:-} ]] || rm -rf "$d"
+    done
+  done < <(machines)
+  return $fail
+}
+
 find_pack() {
   local pat label target hits
   pat=$(tr '[:upper:]' '[:lower:]' <<<"$task")
@@ -118,6 +160,14 @@ find_pack() {
   if [[ -n $hits ]]; then
     pick_one "$hits"
     src_label=here src_dir=${hits%/visual}
+    return 0
+  fi
+  hits=$(ls -dt "$cache"/*/*"$pat"*/ 2>/dev/null | sed 's:/$::')
+  if [[ -n $hits ]]; then
+    pick_one "$hits"
+    src_dir=${hits}
+    label=${hits%/*}
+    src_label=${label##*/} cached=1
     return 0
   fi
   while IFS=$'\t' read -r label target; do
@@ -233,12 +283,13 @@ play() {
   fi
 }
 
-task='' window=0 json=0
+task='' window=0 json=0 sync=0
 while (($#)); do
   case $1 in
     -h|--help) usage ;;
     --window) window=1 ;;
     --json) json=1 ;;
+    --sync) sync=1 ;;
     -*) usage ;;
     *) [[ -z $task ]] || usage; task=$1 ;;
   esac
@@ -251,24 +302,29 @@ if ((json)); then
   exit
 fi
 
+if ((sync)); then
+  [[ -z $task ]] || usage
+  sync_packs
+  exit
+fi
+
 if [[ -z $task ]]; then
   list
   exit
 fi
 
 for t in mpv ffmpeg ffprobe jq; do command -v "$t" >/dev/null || { echo "dispatch-watch: $t is missing; install it" >&2; exit 1; }; done
-src_label='' src_target='' src_dir=''
+src_label='' src_target='' src_dir='' cached=0
 find_pack
 name=$(basename "$src_dir")
 if [[ $src_label == here ]]; then
   dir=$src_dir/visual
+elif ((cached)); then
+  dir=$src_dir
 else
   dir=$cache/$src_label/$name
-  rm -rf "$dir.new"
-  mkdir -p "$dir.new"
-  scp -q -p -o BatchMode=yes -r "$src_target:$src_dir/visual/." "$dir.new/" || { rm -rf "$dir.new"; echo "dispatch-watch: copy from $src_label failed" >&2; exit 1; }
-  rm -rf "$dir"
-  mv "$dir.new" "$dir"
+  echo "dispatch-watch: copying $name from $src_label (no local copy yet)…"
+  fetch "$src_target" "$src_dir" "$dir" || { echo "dispatch-watch: copy from $src_label failed" >&2; exit 1; }
 fi
 echo "dispatch-watch: $name ($src_label)"
 mkdir -p "$state" "$playing_dir"

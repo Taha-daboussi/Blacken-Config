@@ -1,6 +1,7 @@
 import { exec, notify, shared, setShared, spaces, home } from "herdr";
 
 const POLL_MS = 120000;
+const SYNC_MS = 900000;
 const TICK_MS = 1500;
 const MAX_TOASTS = 3;
 
@@ -56,6 +57,14 @@ async function poll() {
   items.sort((a, b) => b.time - a.time);
   setShared("videos.items", items);
   setShared("videos.at", Date.now());
+
+  try {
+    const s = await exec("dispatch-watch", ["--sync"], { timeout: SYNC_MS });
+    if (s.code !== 0) notes.push(`dispatch-watch --sync failed (exit ${s.code}): ${s.stderr.trim().split("\n").pop() ?? ""}`);
+  } catch (e) {
+    notes.push(`dispatch-watch --sync did not finish: ${e}`);
+  }
+  setShared("videos.error", notes.length ? notes.join("\n") : null);
 
   const opened = new Set(shared("videos.opened") ?? []);
   const toToast = items.filter((i) => i.fresh && !opened.has(i.id) && !toasted.has(i.id));
