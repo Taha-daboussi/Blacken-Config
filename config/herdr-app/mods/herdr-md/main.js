@@ -55,6 +55,18 @@ const HELP = [[
 // Local video blocks: ![](clip.mp4) becomes a JPEG frame sequence (ffmpeg) in
 // .cache/v/<hash>/, played by a nested view that swaps frames on a timer.
 // Capped at the first VIDEO_MAX seconds, VIDEO_FPS frames a second, VIDEO_W px wide.
+const SIZE_TOOLS = [
+  ["sips", abs => ["-g", "pixelWidth", "-g", "pixelHeight", abs], /pixelWidth: (\d+)[\s\S]*pixelHeight: (\d+)/],
+  ["identify", abs => ["-format", "%w %h", `${abs}[0]`], /^(\d+) (\d+)/],
+];
+async function imageSize(abs) {
+  for (const [cmd, args, re] of SIZE_TOOLS) {
+    const s = await exec(cmd, args(abs)).catch(() => null);
+    const m = s?.code === 0 && s.stdout.match(re);
+    if (m) return { w: +m[1], h: +m[2] };
+  }
+  return null;
+}
 const isVideo = href => /\.(mp4|mov|m4v|webm)$/i.test(href.split(/[?#]/)[0]);
 const VIDEO_MAX = 20, VIDEO_W = 720;
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -546,10 +558,7 @@ export default class Md extends View {
       const name = abs.replace(/[^a-zA-Z0-9]+/g, "_").slice(-120) + "." + ext;
       const cp = await exec("cp", ["-p", abs, `${appHome()}/${CACHE}/${name}`]);
       if (cp.code !== 0) { this.images[href] = { missing: true }; continue; }
-      let w = 800, h = 450;
-      const s = await exec("sips", ["-g", "pixelWidth", "-g", "pixelHeight", abs]);
-      const mw = s.stdout.match(/pixelWidth: (\d+)/), mh = s.stdout.match(/pixelHeight: (\d+)/);
-      if (mw && mh) { w = +mw[1]; h = +mh[1]; }
+      const { w, h } = (await imageSize(abs)) ?? { w: 800, h: 450 };
       this.images[href] = { path: `${CACHE}/${name}`, w, h };
     }
   }
