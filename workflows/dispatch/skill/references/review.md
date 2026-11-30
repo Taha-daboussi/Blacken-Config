@@ -66,7 +66,7 @@ Every finder: "the answer is real, so the result is right" does not disprove a c
 
 ## Step 2: Merge and disprove
 
-1. Read the reports. Merge the findings with the same root cause. Set each level by `REVIEW.md` section 3.
+1. Read the reports. Name the root of each finding (`REVIEW.md` section 5), and merge the findings with the same root. Compare each root with the roots of the findings of earlier rounds. A match reopens the earlier finding (`REVIEW.md` section 4, re-review step 6). Set each level by `REVIEW.md` section 3.
 2. For each P0 or P1, start one `dispatch-reviewer` with role `disprove` and `model: "sonnet"`, all at the same time. Give it the claim and the `file:line`, not the reasoning. It returns "confirmed" or "disproved" with the evidence.
 3. Keep the confirmed P0 and P1, and the P2 and P3 that the fix policy fixes.
 
@@ -82,9 +82,9 @@ No findings: go to step 5.
 
 Only a fixed P0 or P1 starts a re-review (`REVIEW.md` section 4).
 
-Start one `dispatch-reviewer`, role `re-review`, `model: "sonnet"` (`"opus"` when a fix touches a money path). Give it the range `<head before the fixes>..HEAD` and the earlier reports. It gives each earlier finding a state, reviews the fix commits with the callers of each changed function, and reports new P0 and P1 only.
+Start one `dispatch-reviewer`, role `re-review`, `model: "sonnet"` (`"opus"` when a fix touches a money path). Give it the range `<head before the fixes>..HEAD` and the earlier reports. It gives each earlier finding a state, reviews the fix commits with the callers of each changed function, and reports new P0 and P1 only, each with its root. A new finding with the root of an earlier finding reopens that finding.
 
-A new P0 or P1: do steps 2 to 4 again. After 3 rounds with a P0 or P1, or by the other stop rules of `REVIEW.md` section 4, stop: `dispatch-step 6 review --wait "review not converged"`, and give the open items and the trade-off to the user.
+A reopened finding: stop, `dispatch-step 6 review --wait "same root again"`, and give the user the root, each place that depends on it, and a fix at the design level. A new P0 or P1: do steps 2 to 4 again. After 3 rounds with a P0 or P1, or by the other stop rules of `REVIEW.md` section 4, stop: `dispatch-step 6 review --wait "review not converged"`, and give the open items and the trade-off to the user.
 
 ## Step 5: Final check
 

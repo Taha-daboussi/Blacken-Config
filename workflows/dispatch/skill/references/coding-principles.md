@@ -5,7 +5,7 @@ The builder reads this file before it writes code. It holds the rules of `ponyta
 ## 1. Understand first
 
 - Read the task, the code it touches, and every caller of each function you change. Trace the real flow end to end before you climb the ladder below.
-- A bug report names a symptom. Fix the cause at the place that all callers share. A guard in one caller comes back as the next bug.
+- A bug report names a symptom. Name the root (the rule that the code must keep, and what lets the code break it), and fix it at the place that all callers share. A guard in one caller comes back as the next bug.
 
 ## 2. The ladder: stop at the first rung that holds
 
