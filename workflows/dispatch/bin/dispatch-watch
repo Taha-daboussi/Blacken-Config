@@ -11,7 +11,9 @@ dispatch-watch: watch the visual pack (video, card, where, appendix) of a dispat
 <task> is an issue key or a part of the task folder name (DAWN-213, pr-251). The pack of a task on a
 herdr machine is copied over ssh first, so the sound plays on this computer.
 In a terminal with Kitty graphics (Ghostty, Kitty, a herdr pane in one of them), the video and the
-images play in the pane. --window, or any other terminal, opens them in mpv and imv windows.
+images play in the pane. In a herdr app pane, the card, where and appendix images open in a herdr-md
+panel on the right (scroll and zoom there) while the video plays in the pane.
+--window, or any other terminal, opens them in mpv and imv windows.
 Keys: space pause, q next part. Images: space or > next, < back, q quit.
 EOF
   exit 2
@@ -125,8 +127,36 @@ slices() {
   done
 }
 
+panel() {
+  local dir=$1 pane md
+  [[ -n ${HC_TERMINAL_ID:-} ]] && command -v herdr-app >/dev/null && command -v jq >/dev/null || return 1
+  [[ -f $dir/card.png || -f $dir/where.png || -f $dir/appendix.png ]] || return 1
+  pane=$(herdr-app ls 2>/dev/null | jq -r --arg t "$HC_TERMINAL_ID" '[.spaces[].tabs[].terminals[] | select(.terminal == $t) | .pane][0] // empty')
+  [[ -n $pane ]] || { echo "dispatch-watch: no herdr app pane for terminal $HC_TERMINAL_ID; the images play here" >&2; return 1; }
+  md=$cache/.panel/$name.md
+  mkdir -p "$cache/.panel"
+  {
+    printf '# %s\n\n' "$name"
+    [[ -f $dir/card.png ]] && printf '## Card\n\n![](%s)\n\n' "$dir/card.png"
+    [[ -f $dir/where.png ]] && printf '## Where we change\n\n![](%s)\n\n' "$dir/where.png"
+    [[ -f $dir/appendix.png ]] && printf '## Appendix\n\n![](%s)\n' "$dir/appendix.png"
+  } >"$md"
+  if ! out=$(herdr-app do pane.split --direction right --pane "$pane" --mod herdr-md --props "$(jq -cn --arg f "$md" '{file: $f}')" 2>&1); then
+    echo "dispatch-watch: the herdr app did not open the image panel ($out); the images play here" >&2
+    return 1
+  fi
+  herdr-app do pane.focus --pane "$pane" >/dev/null 2>&1
+  return 0
+}
+
 play() {
   local dir=$1 imgs=()
+  if ((!window)) && panel "$dir"; then
+    kitty_size=()
+    pane_size
+    [[ -f $dir/video.mp4 ]] && mpv --really-quiet --vo=kitty "${kitty_size[@]}" "$dir/video.mp4"
+    return 0
+  fi
   for f in card where; do [[ -f $dir/$f.png ]] && imgs+=("$dir/$f.png"); done
   if [[ -f $dir/appendix.png ]]; then
     if ((window)); then
