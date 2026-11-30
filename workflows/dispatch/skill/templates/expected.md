@@ -45,6 +45,7 @@ Each step has its trace on the default branch, `(code: <file:line>)`: for an ope
      <text line>
      [ ◀️ ] [ 1/3 ] [ ▶️ ]
      [ ⬇️ Download ]      (same as origin/<default>: <file:line>, shows when <condition>; true here: <file:line>)
+     no [ Retry ] here    (same as origin/<default>: <file:line>, shows when <condition>; false here: <file:line>)
      [ ← Back ]          ← changed (source: <link or path>)
 
 ## Other screens of the same family
