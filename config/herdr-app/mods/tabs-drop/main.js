@@ -2,6 +2,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, hc, notify, nextCommand } from "herdr";
 import { splitInRoot, newTabInRoot } from "./space-root.js";
+import { startVideoWatch, newVideoCount } from "./videos.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -72,6 +73,7 @@ export default class Tabs extends View {
     try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
     if (!this.panels || typeof this.panels !== "object" || Array.isArray(this.panels)) this.panels = {};
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
+    startVideoWatch(cx);
   }
 
   // One tab per wheel notch. A touchpad or smooth-scrolling mouse sends many
@@ -177,8 +179,9 @@ export default class Tabs extends View {
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
-    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "linear", "github"];
+    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "linear", "github", "videos"];
     this.syncPanel(space, panel, body, enabled);
+    const videos = newVideoCount();
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
       return h_flex().id(`panel-${id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
@@ -200,6 +203,7 @@ export default class Tabs extends View {
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
       .child(panelButton("linear", "Linear", "mods/linear/linear.svg"))
       .child(panelButton("github", "GitHub", "mods/github/github.svg"))
+      .child(panelButton("videos", videos ? `Videos ${videos}` : "Videos", "mods/videos/video.svg"))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs-drop/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs-drop/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/tabs-drop/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));

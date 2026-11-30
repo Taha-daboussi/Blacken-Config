@@ -7,6 +7,8 @@ dispatch-watch: watch the visual pack (video, card, where, appendix) of a dispat
 
   dispatch-watch                      list the tasks that have a pack, here and on each herdr machine
   dispatch-watch <task> [--window]    copy the pack of <task> here and play it
+  dispatch-watch --json               one JSON line for each pack: machine, task, key, title, phase,
+                                      repo, time, id, watched (the herdr app Videos list reads this)
 
 <task> is an issue key or a part of the task folder name (DAWN-213, pr-251). The pack of a task on a
 herdr machine is copied over ssh first, so the sound plays on this computer.
@@ -22,6 +24,8 @@ EOF
 data=${XDG_DATA_HOME:-$HOME/.local/share}/dispatch
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/dispatch-watch
 remote_data='.local/share/dispatch'
+state=${XDG_STATE_HOME:-$HOME/.local/state}/dispatch
+watched_file=$state/watched
 
 machines() {
   command -v herdr >/dev/null || return 0
@@ -44,6 +48,54 @@ list() {
     [[ -n $out ]] && { sed "s/^/$label\t/" <<<"$out"; found=1; }
   done < <(machines)
   ((found)) || echo "dispatch-watch: no task has a visual pack yet" >&2
+}
+
+read -r -d '' pack_py <<'PY'
+import json, os, re, sys
+root = os.path.expanduser(sys.argv[1])
+for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+    task = os.path.join(root, name)
+    vis = os.path.join(task, "visual")
+    if not os.path.isdir(vis):
+        continue
+    files = [os.path.join(vis, f) for f in os.listdir(vis)]
+    files = [f for f in files if os.path.isfile(f)]
+    if not files:
+        continue
+    meta = {}
+    try:
+        with open(os.path.join(task, "visual.json")) as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        pass
+    repo = None
+    try:
+        with open(os.path.join(task, "task.md")) as f:
+            m = re.search(r"/dispatch/([^/\s]+)/BLACKFILE\.md", f.read())
+            repo = m.group(1) if m else None
+    except OSError:
+        pass
+    print(json.dumps({"task": name, "key": meta.get("key"), "title": meta.get("title"),
+                      "phase": meta.get("phase"), "repo": repo,
+                      "time": max(int(os.stat(f).st_mtime) for f in files)}))
+PY
+
+pack_time() {
+  stat -c %Y "$1"/* 2>/dev/null | sort -n | tail -1
+}
+
+json_list() {
+  command -v jq >/dev/null || { echo "dispatch-watch: jq is missing; install it" >&2; exit 1; }
+  local label target out seen='[]'
+  [[ -f $watched_file ]] && seen=$(jq -R . "$watched_file" | jq -sc .)
+  emit() {
+    jq -c --arg m "$1" --argjson seen "$seen" '. + {machine: $m, id: "\($m)/\(.task)@\(.time)"} | . + {watched: (.id as $i | $seen | index($i) != null)}'
+  }
+  python3 -c "$pack_py" "$data" | emit here
+  while IFS=$'\t' read -r label target; do
+    out=$(ssh -o BatchMode=yes -o ConnectTimeout=8 "$target" python3 - "$remote_data" <<<"$pack_py") || { echo "dispatch-watch: $label: not reachable" >&2; continue; }
+    [[ -n $out ]] && emit "$label" <<<"$out"
+  done < <(machines)
 }
 
 pick_one() {
@@ -179,16 +231,23 @@ play() {
   fi
 }
 
-task='' window=0
+task='' window=0 json=0
 while (($#)); do
   case $1 in
     -h|--help) usage ;;
     --window) window=1 ;;
+    --json) json=1 ;;
     -*) usage ;;
     *) [[ -z $task ]] || usage; task=$1 ;;
   esac
   shift
 done
+
+if ((json)); then
+  [[ -z $task ]] || usage
+  json_list
+  exit
+fi
 
 if [[ -z $task ]]; then
   list
@@ -205,11 +264,13 @@ else
   dir=$cache/$src_label/$name
   rm -rf "$dir.new"
   mkdir -p "$dir.new"
-  scp -q -o BatchMode=yes -r "$src_target:$src_dir/visual/." "$dir.new/" || { rm -rf "$dir.new"; echo "dispatch-watch: copy from $src_label failed" >&2; exit 1; }
+  scp -q -p -o BatchMode=yes -r "$src_target:$src_dir/visual/." "$dir.new/" || { rm -rf "$dir.new"; echo "dispatch-watch: copy from $src_label failed" >&2; exit 1; }
   rm -rf "$dir"
   mv "$dir.new" "$dir"
 fi
 echo "dispatch-watch: $name ($src_label)"
+mkdir -p "$state"
+echo "$src_label/$name@$(pack_time "$dir")" >>"$watched_file"
 kitty_term || window=1
 ((window)) && { command -v imv >/dev/null || { echo "dispatch-watch: imv is missing; install it" >&2; exit 1; }; }
 play "$dir"
