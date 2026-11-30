@@ -169,6 +169,13 @@
                           "content": {
                             "mod": "github"
                           }
+                        },
+                        {
+                          "id": "videos",
+                          "type": "block",
+                          "content": {
+                            "mod": "videos"
+                          }
                         }
                       ],
                       "active": "files"
