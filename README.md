@@ -57,7 +57,7 @@ Two repos keep every machine on the same dispatch skill and the same project rul
 Every 15 minutes each machine runs `tools/autopull.sh`:
 
 1. Rebase this repo on `origin`. It stops when the repo has changes that are not committed.
-2. Run `dispatch-config-sync` when `~/.config/dispatch` has an `origin` remote: commit the local changes, rebase on `origin`, push.
+2. Run `dispatch-config-sync` when `~/.config/dispatch` has an `origin` remote: commit the local changes, rebase on `origin` (merge when the local commits hold a merge), push.
 3. Run `workflows/dispatch/install.sh --no-hook` and `tools/claude-tg/install.sh`. They link only what is new or changed, also `~/.config/dispatch/global/CLAUDE.md` to `~/.claude/CLAUDE.md`.
 
 When a step fails (a conflict, a possible secret, no network), nothing goes to the remote, and the error goes to `~/.local/state/dispatch/sync-error-skill` or `sync-error-config`. The dispatch hook shows it at the start of each Claude session on that machine. Fix it by hand; the next run removes the file.

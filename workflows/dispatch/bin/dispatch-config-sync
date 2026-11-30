@@ -6,7 +6,7 @@ err=$state/sync-error-config
 mkdir -p "$state"
 
 case ${1:-} in
-  -h|--help) echo "dispatch-config-sync: commit the changes of $config, pull with rebase, and push. On a conflict or a possible secret it changes nothing on the remote, writes $err, and exits 1."; exit 0 ;;
+  -h|--help) echo "dispatch-config-sync: commit the changes of $config, pull (rebase, or merge when the local commits hold a merge), and push. On a conflict or a possible secret it changes nothing on the remote, writes $err, and exits 1."; exit 0 ;;
 esac
 
 fail() {
@@ -35,7 +35,16 @@ git fetch -q origin || fail "git fetch failed in $config (network?)"
 branch=$(git symbolic-ref --short HEAD) || fail "$config is not on a branch"
 if git rev-parse -q --verify "origin/$branch" >/dev/null; then
   git rev-parse -q --verify HEAD >/dev/null || git checkout -q -B "$branch" "origin/$branch" || fail "checkout of origin/$branch failed in $config"
-  if ! out=$(git rebase -q "origin/$branch" 2>&1); then
+  if git merge-base --is-ancestor "origin/$branch" HEAD; then
+    :
+  elif [[ -n $(git rev-list --merges "origin/$branch..HEAD") ]]; then
+    if ! out=$(git merge -q --no-edit "origin/$branch" 2>&1); then
+      files=$(git diff --name-only --diff-filter=U | sort -u | tr '\n' ' ')
+      [[ -f .git/MERGE_HEAD ]] && git merge --abort
+      [[ -n $files ]] && why="conflict in $files" || why=$(tail -n1 <<<"$out")
+      fail "merge of origin/$branch failed in $config: $why; the local commits stay, fix them by hand"
+    fi
+  elif ! out=$(git rebase -q "origin/$branch" 2>&1); then
     files=$(git diff --name-only --diff-filter=U | sort -u | tr '\n' ' ')
     [[ -d .git/rebase-merge || -d .git/rebase-apply ]] && git rebase --abort
     [[ -n $files ]] && why="conflict in $files" || why=$(tail -n1 <<<"$out")

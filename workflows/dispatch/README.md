@@ -102,7 +102,7 @@ The skill is generic. The facts of one repo (branch names, the gate, the tests, 
 
 `<repo>` is the folder name of the main checkout. `dispatch --type init` writes a draft from the repo and asks you only the gaps. Never put these files in this repo.
 
-To share them between machines, make `~/.config/dispatch` a clone of a private repo. `dispatch-config-sync` commits the local changes, rebases on `origin`, and pushes; on a conflict or a possible secret it stops, changes nothing on the remote, and writes `~/.local/state/dispatch/sync-error-config`. The `dispatch-context` hook shows that error at the start of each session. Machine paths in the files are `<main>` (the main checkout, which the hook prints) and `<main>/../<folder>`. The real main checkout path of each machine goes in `<repo>/local.md`, which `.gitignore` keeps out of the repo.
+To share them between machines, make `~/.config/dispatch` a clone of a private repo. `dispatch-config-sync` commits the local changes, rebases on `origin` (or merges `origin` when the local commits hold a merge), and pushes; on a conflict or a possible secret it stops, changes nothing on the remote, and writes `~/.local/state/dispatch/sync-error-config`. The `dispatch-context` hook shows that error at the start of each session. Machine paths in the files are `<main>` (the main checkout, which the hook prints) and `<main>/../<folder>`. The real main checkout path of each machine goes in `<repo>/local.md`, which `.gitignore` keeps out of the repo.
 
 ## Install
 
