@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+usage() {
+  cat >&2 <<'EOF'
+dispatch-watch: watch the visual pack (video, card, where, appendix) of a dispatch task on this computer.
+
+  dispatch-watch                      list the tasks that have a pack, here and on each herdr machine
+  dispatch-watch <task> [--window]    copy the pack of <task> here and play it
+
+<task> is an issue key or a part of the task folder name (DAWN-213, pr-251). The pack of a task on a
+herdr machine is copied over ssh first, so the sound plays on this computer.
+In a terminal with Kitty graphics (Ghostty, Kitty, a herdr pane in one of them), the video and the
+images play in the pane. --window, or any other terminal, opens them in mpv and imv windows.
+Keys: space pause, q next part. Images: space or > next, < back, q quit.
+EOF
+  exit 2
+}
+
+data=${XDG_DATA_HOME:-$HOME/.local/share}/dispatch
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/dispatch-watch
+remote_data='.local/share/dispatch'
+
+machines() {
+  command -v herdr >/dev/null || return 0
+  herdr machine list 2>/dev/null | awk -F'\t' '$5 == "enabled" {print $2 "\t" $3}'
+}
+
+remote() {
+  ssh -o BatchMode=yes -o ConnectTimeout=8 "$1" "$2"
+}
+
+list() {
+  local found=0 label target
+  while read -r d; do
+    [[ -n $d ]] || continue
+    printf 'here\t%s\t%s\n' "$(date -r "$d/visual/video.mp4" '+%m-%d %H:%M' 2>/dev/null || echo '-')" "$(basename "$d")"
+    found=1
+  done < <(ls -dt "$data"/*/ 2>/dev/null | sed 's:/$::' | while read -r d; do [[ -d $d/visual ]] && echo "$d"; done)
+  while IFS=$'\t' read -r label target; do
+    out=$(remote "$target" "cd $remote_data 2>/dev/null && ls -dt */visual 2>/dev/null | while read -r v; do printf '%s\t%s\n' \"\$(date -r \"\$v\" '+%m-%d %H:%M')\" \"\${v%/visual}\"; done") || { echo "$label: not reachable" >&2; continue; }
+    [[ -n $out ]] && { sed "s/^/$label\t/" <<<"$out"; found=1; }
+  done < <(machines)
+  ((found)) || echo "dispatch-watch: no task has a visual pack yet" >&2
+}
+
+pick_one() {
+  local n
+  n=$(grep -c . <<<"$1")
+  if ((n > 1)); then
+    echo "dispatch-watch: more than one task matches '$task':" >&2
+    sed 's/^/  /' <<<"$1" >&2
+    exit 1
+  fi
+}
+
+find_pack() {
+  local pat label target hits
+  pat=$(tr '[:upper:]' '[:lower:]' <<<"$task")
+  [[ $pat =~ ^[a-z0-9._-]+$ ]] || { echo "dispatch-watch: use letters, digits, dot, dash or underscore in <task>" >&2; exit 2; }
+  hits=$(ls -dt "$data"/*"$pat"*/visual 2>/dev/null)
+  if [[ -n $hits ]]; then
+    pick_one "$hits"
+    src_label=here src_dir=${hits%/visual}
+    return 0
+  fi
+  while IFS=$'\t' read -r label target; do
+    hits=$(remote "$target" "ls -dt $remote_data/*$pat*/visual 2>/dev/null") || continue
+    [[ -n $hits ]] || continue
+    pick_one "$hits"
+    src_label=$label src_target=$target src_dir=${hits%/visual}
+    return 0
+  done < <(machines)
+  echo "dispatch-watch: no visual pack for '$task' here or on a herdr machine. Run dispatch-watch with no task to list them." >&2
+  exit 1
+}
+
+kitty_term() {
+  [[ -t 1 ]] || return 1
+  [[ -n ${KITTY_WINDOW_ID:-} ]] && return 0
+  [[ -n ${HERDR_ENV:-} ]] && return 0
+  case ${TERM_PROGRAM:-} in ghostty|kitty|WezTerm|herdr) return 0 ;; esac
+  case ${TERM:-} in xterm-kitty|xterm-ghostty) return 0 ;; esac
+  return 1
+}
+
+pane_size() {
+  local rows cols old ans cw=0 ch=0
+  read -r rows cols < <(stty size </dev/tty 2>/dev/null) || return 1
+  ans=$(python3 -c 'import fcntl,termios,struct;r,c,w,h=struct.unpack("HHHH",fcntl.ioctl(0,termios.TIOCGWINSZ,b"\0"*8));print(w//c if c else 0,h//r if r else 0)' </dev/tty 2>/dev/null)
+  read -r cw ch <<<"$ans"
+  if ((cw == 0 || ch == 0)); then
+    old=$(stty -g </dev/tty)
+    stty raw -echo min 0 time 5 </dev/tty
+    printf '\e[16t' >/dev/tty
+    IFS= read -r -d t ans </dev/tty
+    stty "$old" </dev/tty
+    if [[ $ans =~ \[6\;([0-9]+)\;([0-9]+)$ ]]; then
+      ch=${BASH_REMATCH[1]} cw=${BASH_REMATCH[2]}
+    else
+      cw=8 ch=17
+    fi
+  fi
+  rows=$((rows - 1))
+  kitty_size=(--vo-kitty-cols="$cols" --vo-kitty-rows="$rows" --vo-kitty-width=$((cols * cw)) --vo-kitty-height=$((rows * ch)))
+}
+
+slices() {
+  local img=$1 out=$2 h w step i=0
+  IFS=x read -r w h < <(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x "$img")
+  step=$((w * 3 / 4))
+  if ((h <= step * 3 / 2)); then
+    echo "$img"
+    return
+  fi
+  mkdir -p "$out"
+  local y=0 ch
+  while ((y < h)); do
+    ch=$step
+    ((h - y - step < step / 3)) && ch=$((h - y))
+    ffmpeg -v error -y -i "$img" -vf "crop=iw:$ch:0:$y" "$out/$(printf '%02d' "$i").png" || return 1
+    echo "$out/$(printf '%02d' "$i").png"
+    y=$((y + ch))
+    i=$((i + 1))
+  done
+}
+
+play() {
+  local dir=$1 imgs=()
+  for f in card where; do [[ -f $dir/$f.png ]] && imgs+=("$dir/$f.png"); done
+  if [[ -f $dir/appendix.png ]]; then
+    if ((window)); then
+      imgs+=("$dir/appendix.png")
+    else
+      rm -rf "$cache/.slices/$name"
+      mapfile -t parts < <(slices "$dir/appendix.png" "$cache/.slices/$name")
+      ((${#parts[@]})) || parts=("$dir/appendix.png")
+      imgs+=("${parts[@]}")
+    fi
+  fi
+  if ((window)); then
+    [[ -f $dir/video.mp4 ]] && mpv --really-quiet --force-window=yes "$dir/video.mp4"
+    ((${#imgs[@]})) && imv "${imgs[@]}"
+  else
+    kitty_size=()
+    pane_size
+    [[ -f $dir/video.mp4 ]] && mpv --really-quiet --vo=kitty "${kitty_size[@]}" "$dir/video.mp4"
+    ((${#imgs[@]})) && mpv --really-quiet --vo=kitty "${kitty_size[@]}" --image-display-duration=inf "${imgs[@]}"
+  fi
+}
+
+task='' window=0
+while (($#)); do
+  case $1 in
+    -h|--help) usage ;;
+    --window) window=1 ;;
+    -*) usage ;;
+    *) [[ -z $task ]] || usage; task=$1 ;;
+  esac
+  shift
+done
+
+if [[ -z $task ]]; then
+  list
+  exit
+fi
+
+for t in mpv ffmpeg ffprobe; do command -v "$t" >/dev/null || { echo "dispatch-watch: $t is missing; install it" >&2; exit 1; }; done
+src_label='' src_target='' src_dir=''
+find_pack
+name=$(basename "$src_dir")
+if [[ $src_label == here ]]; then
+  dir=$src_dir/visual
+else
+  dir=$cache/$src_label/$name
+  rm -rf "$dir.new"
+  mkdir -p "$dir.new"
+  scp -q -o BatchMode=yes -r "$src_target:$src_dir/visual/." "$dir.new/" || { rm -rf "$dir.new"; echo "dispatch-watch: copy from $src_label failed" >&2; exit 1; }
+  rm -rf "$dir"
+  mv "$dir.new" "$dir"
+fi
+echo "dispatch-watch: $name ($src_label)"
+kitty_term || window=1
+((window)) && { command -v imv >/dev/null || { echo "dispatch-watch: imv is missing; install it" >&2; exit 1; }; }
+play "$dir"
