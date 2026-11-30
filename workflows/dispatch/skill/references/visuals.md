@@ -10,8 +10,9 @@ The user does not read long files. The pane sends a short visual pack to Telegra
    - Read the screenshot, and put one numbered box on each part that changes, in the pixels of the screenshot.
    - The after picture: the mockup that `design.md` names (for example `tg-mockup`, Figma, or an HTML copy). Save it in `shots/mockup/`. No mockup tool: leave `after` out and say so in the note lines.
    - One note line for each box: what changes there, for the user.
-3. Run `dispatch-visual all visual.json visual/` in the task folder. A failure: fix the cause (a missing tool, a wrong path, a video over 3 minutes: cut the `say` texts). Never send a pack with a missing part without telling the user why.
-4. Look at each image yourself before you send it: no cut text, the boxes on the right parts.
+3. UI change: put the screenshots in the video too (`image` of parts 2 and 3, `templates/visual.md`). At step 2 they are the today screenshot and the mockup of step 2 above. At step 10 they are the screenshot of today and the real after screenshot of the e2e run (step 7), of the same screen.
+4. Run `dispatch-visual all visual.json visual/` in the task folder. A failure: fix the cause (a missing tool, a wrong path, a video over 3 minutes: cut the `say` texts). Never send a pack with a missing part without telling the user why.
+5. Look at each image yourself before you send it: no cut text, the boxes on the right parts.
 
 ## Send it
 

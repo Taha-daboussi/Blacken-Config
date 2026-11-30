@@ -93,6 +93,13 @@ h1{font-size:72px;line-height:1.1;margin-bottom:34px}
 .ln{font-size:42px;margin:10px 0;max-width:1700px}
 .sub{position:relative;background:#0a0d11;border-top:2px solid #243041;padding:26px 110px;font-size:36px;line-height:1.35;color:#fff;min-height:170px;display:flex;align-items:center}
 .prog{position:absolute;top:0;left:0;height:6px;background:#ffb85c}
+.main.two{flex-direction:row;align-items:center;gap:64px;padding:56px 90px 28px}
+.main.two .txt{flex:0 0 40%}
+.main.two h1{font-size:58px}
+.main.two .ln{font-size:36px}
+.pic{flex:1;height:800px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+.pic img{max-width:100%;max-height:750px;object-fit:contain;border-radius:14px;border:2px solid #243041}
+.pic .cap{color:#ffb85c;font-size:24px;font-weight:800;letter-spacing:3px}
 """
 
 
@@ -257,20 +264,34 @@ def duration(p):
     return float(run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(p)]).stdout.decode().strip())
 
 
-def video(v, out):
+def video(v, out, base):
     slides = need(v, "video")
+    pics = []
+    for s in slides:
+        pic = None
+        if s.get("image"):
+            pic = (base / s["image"]).resolve()
+            if not pic.is_file():
+                die(f"no image for video part {s.get('part', '')!r}: {pic}")
+        pics.append(pic)
     voice = voice_file()
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
         parts = [[x.strip() for x in re.split(r"(?<=[.?!])\s+", need(s, "say")) if x.strip()] for s in slides]
         speak([[sent, str(td / f"c{k}.wav")] for k, sent in enumerate((x for p in parts for x in p), 1)], voice)
         segs, k, n = [], 0, len(slides)
-        for i, (s, sents) in enumerate(zip(slides, parts), 1):
+        for i, (s, sents, pic) in enumerate(zip(slides, parts, pics), 1):
             lines = "".join(f'<div class="ln">{fmt(x)}</div>' for x in s.get("lines", []))
+            txt = f'<div class="step">{fmt(s.get("part", ""))}</div><h1>{fmt(s.get("title", ""))}</h1>{lines}'
+            if pic:
+                cap = f'<div class="cap">{fmt(s["image_label"])}</div>' if s.get("image_label") else ""
+                main = f'<div class="main two"><div class="txt">{txt}</div><div class="pic"><img src="{pic.as_uri()}">{cap}</div></div>'
+            else:
+                main = f'<div class="main">{txt}</div>'
             for j, sent in enumerate(sents):
                 k += 1
                 wav, png, mp4 = td / f"c{k}.wav", td / f"c{k}.png", td / f"c{k}.mp4"
-                body = (f'<div class="main"><div class="step">{fmt(s.get("part", ""))}</div><h1>{fmt(s.get("title", ""))}</h1>{lines}</div>'
+                body = (f'{main}'
                         f'<div class="sub"><div class="prog" style="width:{i * 100 // n}%"></div>{html.escape(sent)}</div>')
                 shoot(page(VIDEO_CSS, body), png, 1920, 1080)
                 pad = 0.9 if j == len(sents) - 1 else 0.35
@@ -311,12 +332,12 @@ def main():
         for name, fn, ext, key in (("card", card, "png", "card"), ("appendix", appendix, "png", "words"), ("where", None, "png", "where"), ("video", video, "mp4", "video")):
             if v.get(key):
                 p = od / f"{name}.{ext}"
-                where(v, p, base) if name == "where" else fn(v, p)
+                where(v, p, base) if name == "where" else video(v, p, base) if name == "video" else fn(v, p)
                 done.append(str(p))
         print("\n".join(done))
         return
     out = Path(a.out)
-    {"card": lambda: card(v, out), "appendix": lambda: appendix(v, out), "where": lambda: where(v, out, base), "video": lambda: video(v, out)}[a.what]()
+    {"card": lambda: card(v, out), "appendix": lambda: appendix(v, out), "where": lambda: where(v, out, base), "video": lambda: video(v, out, base)}[a.what]()
     print(out)
 
 

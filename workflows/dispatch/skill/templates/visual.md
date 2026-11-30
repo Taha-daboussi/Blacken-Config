@@ -30,7 +30,8 @@ Write for a reader who knows nothing about the code. Simple English (ASD-STE100)
     "boxes": [{"n": 1, "x": 40, "y": 310, "w": 620, "h": 90, "note": "The Buy button moves to the first row."}]
   },
   "video": [
-    {"part": "1 · THE TASK", "title": "Make fewer calls to Codex", "lines": ["**Codex** = a paid service that gives coin data."], "say": "This is Dawn task 163. ..."}
+    {"part": "1 · THE TASK", "title": "Make fewer calls to Codex", "lines": ["**Codex** = a paid service that gives coin data."], "say": "This is Dawn task 163. ..."},
+    {"part": "2 · THE PROBLEM", "title": "The Buy button is hard to find", "lines": ["..."], "say": "...", "image": "shots/before/panel.png", "image_label": "TODAY"}
   ]
 }
 ```
@@ -47,4 +48,4 @@ Write for a reader who knows nothing about the code. Simple English (ASD-STE100)
   4. Decisions taken: max 2, each with its reason.
   5. Result and risk: the number after, what can go wrong, undo.
   6. Your decisions: max 3 (`plan`), or what to check now (`done`).
-  Each part: one title, max 3 lines, and a `say` text. All `say` texts together: about 300 words (2 minutes). Max 450 words (3 minutes) for a big task. Each hard word gets one short sentence the first time.
+  Each part: one title, max 3 lines, and a `say` text. A part can show a screenshot next to its text: `image` (a path relative to `visual.json`) and `image_label` (one or two words, for example TODAY, MOCKUP, AFTER). For a UI change, part 2 shows the screen before (`plan`: the screenshot of today; `done`: the same screen on the base branch) and part 3 shows the new screen (`plan`: the mockup; `done`: the real screen from the e2e shots of step 7, not the mockup). A backend task has no image. A path that does not exist stops the build. All `say` texts together: about 300 words (2 minutes). Max 450 words (3 minutes) for a big task. Each hard word gets one short sentence the first time.
