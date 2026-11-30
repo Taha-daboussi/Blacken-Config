@@ -52,12 +52,12 @@ const PR_FIELDS = `... on PullRequest { id number title url state isDraft review
   reviewThreads(first: 100) { totalCount nodes { isResolved } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } }`;
 
-function prQuery() {
+function prQueries() {
   const since = new Date(Date.now() - RECENT_DAYS * 86400000).toISOString().slice(0, 10);
-  return `query {
-    open: search(query: "is:pr author:@me is:open sort:updated-desc", type: ISSUE, first: 100) { nodes { ${PR_FIELDS} } }
-    done: search(query: "is:pr author:@me is:closed updated:>=${since} sort:updated-desc", type: ISSUE, first: 100) { nodes { ${PR_FIELDS} } }
-  }`;
+  return [
+    "is:pr author:@me is:open sort:updated-desc",
+    `is:pr author:@me is:closed updated:>=${since} sort:updated-desc`,
+  ].map((q) => `query { search(query: "${q}", type: ISSUE, first: 100) { nodes { ${PR_FIELDS} } } }`);
 }
 
 async function gh(args) {
@@ -149,9 +149,9 @@ export default class GitHub extends View {
 
   refresh(cx) {
     this.load(cx, this.prs, async () => {
-      const data = JSON.parse(await gh(["api", "graphql", "-f", `query=${prQuery()}`])).data;
+      const results = await Promise.all(prQueries().map((q) => gh(["api", "graphql", "-f", `query=${q}`])));
       const seen = new Set();
-      return [...data.open.nodes, ...data.done.nodes].filter((pr) => pr?.id && !seen.has(pr.id) && seen.add(pr.id));
+      return results.flatMap((s) => JSON.parse(s).data.search.nodes).filter((pr) => pr?.id && !seen.has(pr.id) && seen.add(pr.id));
     });
     this.load(cx, this.inbox, async () => {
       const [unread, recent] = await Promise.all([
