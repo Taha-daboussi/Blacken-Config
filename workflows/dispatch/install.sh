@@ -83,6 +83,7 @@ for f in "$src"/bin/*; do link "$f" "$bin/$(basename "$f")"; done
 link "$src/statusline/dispatch-segment.sh" "$bin/dispatch-statusline"
 link "$src/hooks/dispatch-main.sh" "$hooks/dispatch-main.sh"
 [ -f "$config/global/CLAUDE.md" ] && link "$config/global/CLAUDE.md" "$cfg/CLAUDE.md"
+[ -f "$config/global/REVIEW.md" ] && link "$config/global/REVIEW.md" "$cfg/REVIEW.md"
 
 optional=(
   "gh:PRs, reviews and feedback tasks"
