@@ -34,7 +34,7 @@ Plan when one of these is true, unless the prompt says `--no-plan`:
 Right after the planner, before the plan pack and the grill, start `dispatch-challenger` with the task folder. It asks: is there a simpler or better way to reach the same goal? It writes `challenge.md`.
 
 - `Verdict: keep`: continue with the grill rounds.
-- `Verdict: replace`: run `dispatch-step 2 plan --wait "simpler plan for <issue key>"`, and ask the user one question in the form of `<skill>/templates/question.md`: option 1 the current plan, option 2 the other plan of `challenge.md`, each with its cost, risk, and what it gives up. Show your recommendation only after the pick. Never pick for the user.
+- `Verdict: replace`: run `dispatch-step 2 plan --wait "simpler plan for <issue key>"`, and ask the user one question in the form of `<skill>/templates/question.md`: two options, the current plan and the other plan of `challenge.md`, in a random order ("Pick first"), each with its cost, risk, and what it gives up. Show your recommendation only after the pick. Never pick for the user.
   - The user picks the other plan: send `challenge.md` to the same planner with `SendMessage`. The planner writes `plan.md` and `questions.md` again for the new approach.
   - Write the pick under "Decisions" in `handoff.md`.
 - One challenger round only. Do not start it again after the planner writes the plan again.
@@ -52,7 +52,7 @@ Use the method of the `grilling` skill. Load it with the Skill tool when it is i
 
 1. Send the plan pack of `<skill>/references/visuals.md` (card, where we change for a UI change, video, appendix), so the user sees the task before the questions.
 2. Run `dispatch-step 2 plan --wait "plan questions for <issue key>"`.
-3. Ask the whole frontier in one round with `AskUserQuestion` (max 4 questions in one call; use 2 calls for a bigger frontier). Use the form and the "Pick first" steps of `<skill>/templates/question.md`: no "(Recommended)" label, and the recommendation only after the user's pick.
+3. Ask the whole frontier in one round with `AskUserQuestion` (max 4 questions in one call; use 2 calls for a bigger frontier). Use the form and the "Pick first" steps of `<skill>/templates/question.md`: no "(Recommended)" label, the pick in a random place, and the recommendation only after the user's pick.
 4. Each answer settles a branch and opens the next frontier. Ask the next round. A question whose answer depends on an open question of this round belongs to a later round.
 5. A question that needs a fact: start a sub-agent to find it, and ask the rest of the frontier now.
 6. Stop when the frontier is empty. Write each answer into `plan.md` and close `questions.md`.
