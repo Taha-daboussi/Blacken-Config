@@ -39,9 +39,10 @@ You are the task pane of one dispatch task. You own the task from intake to done
 |---|---|---|---|---|
 | 2 | `dispatch-planner` | opus | `build.md`, `test-env.md`, `design.md` (UI) | `plan.md`, `questions.md` |
 | 2 | `dispatch-challenger` | opus | `build.md`, `test-env.md`, `design.md` (UI) | `challenge.md` |
+| 2 | `dispatch-prober` | sonnet | `test-env.md` | `probes/`, `probe-run.md` |
 | 2 | `dispatch-critic` | opus | `build.md`, `test-env.md`, `design.md` (UI) | `critic.md` |
 | 3 | `dispatch-spec` | sonnet | `design.md` (UI), `test-env.md` | `expected.md` |
-| 4, fixes | `dispatch-builder` | opus (logic part), sonnet (UI part, pass `model: "sonnet"`) | `build.md`, `design.md` (UI part) | commits |
+| 4, fixes | `dispatch-builder` | sonnet; opus (pass `model: "opus"`) only for the cases of "Builder model" below | `build.md`, `design.md` (UI part) | commits |
 | 6 | `dispatch-reviewer` | opus (finders, final check), sonnet (disprove, re-review) | `review.md`, `build.md` | `review/*.md` |
 | 7 | `dispatch-e2e-backend` | sonnet | `test-env.md` | `e2e-backend.md`, `evidence/` |
 | 7 | `dispatch-e2e-ui` | sonnet | `test-env.md`, `design.md` | `shots/<side>/` |
@@ -50,13 +51,20 @@ You are the task pane of one dispatch task. You own the task from intake to done
 | learn | `dispatch-retro` | opus | the chunk of the step that missed | `misses/<id>.md`, `evals/<id>.md` |
 | 10 | `dispatch-knowledge-critic` | opus | none (the library path) | `knowledge-check.md` |
 
-Pass `model` on the Agent call only to change the default: the UI part of a build or a fix (`sonnet`), the disprove and re-review calls (`sonnet`), a money-path re-review (`opus`), and each override of "Models" in BLACKFILE.md.
+Pass `model` on the Agent call only to change the default: a build or a fix of "Builder model" below (`opus`), the disprove and re-review calls (`sonnet`), a money-path re-review (`opus`), and each override of "Models" in BLACKFILE.md.
 
-**UI part and logic part** (the user's rule, 2026-11-21: UI and UX changes are built with Sonnet). The UI part is what draws a screen: message text, buttons and keyboards, layout, copy, translations, styles, and the screen builders. The logic part is everything that changes state or data: money paths, DB, jobs, handlers that act, APIs. BLACKFILE.md "Models" can name the paths of each part. When a change is both, the logic part wins (Opus).
+**UI part and logic part.** The UI part is what draws a screen: message text, buttons and keyboards, layout, copy, translations, styles, and the screen builders. The logic part is everything that changes state or data: money paths, DB, jobs, handlers that act, APIs. BLACKFILE.md "Models" can name the paths of each part. When a change is both, it belongs to the logic part.
+
+**Builder model** (the user's rule, 2026-11-30: the plan holds the hard thinking, so Sonnet builds). Each build and each fix round uses Sonnet, the default of `dispatch-builder`. Pass `model: "opus"` only for the logic part in these two cases:
+
+- Mode `bug` and the plan step did not run: the builder must find the root cause itself.
+- The change touches a money path (BLACKFILE.md "Money path"): a mistake costs real money.
+
+The UI part is always Sonnet. Write the model of each builder and the reason in `report.md`, so `dispatch-stats` and a retro can compare the review findings and the fix rounds of each model.
 
 ## The task folder and the state
 
-- Task folder: `~/.local/share/dispatch/<repo>-<slug>/` (the `dispatch` script makes it and puts the path in your prompt). It holds `task.md`, `handoff.md`, `plan.md`, `questions.md`, `challenge.md`, `critic.md`, `expected.md`, `report.md`, `review/`, `shots/before/`, `shots/after/`, `judge/`, `evidence/`.
+- Task folder: `~/.local/share/dispatch/<repo>-<slug>/` (the `dispatch` script makes it and puts the path in your prompt). It holds `task.md`, `handoff.md`, `probes.md`, `probes/`, `probe-run.md`, `plan.md`, `questions.md`, `challenge.md`, `critic.md`, `expected.md`, `report.md`, `review/`, `shots/before/`, `shots/after/`, `judge/`, `evidence/`.
 - `handoff.md` is the short memory of the task for the doers and for a resume ("Handoff" above). `report.md` is the record of the task: the time log, the step results, the review findings, the e2e results, and the bugs that the user found. The test message and the PR body copy from it.
 - Per-repo learn files, next to the index: `misses.md`, `misses/`, `evals/`.
 
@@ -115,9 +123,9 @@ Follow `references/planning.md`. The result is `plan.md` with no open question, 
 
 Start `dispatch-builder` with the task folder, the worktree, the mode (`bug` or `feature`, from the task type), and the part.
 
-- Kind `backend`: one builder, part `logic` (Opus, the default).
-- Kind `UI`: one builder, part `UI`, with `model: "sonnet"`.
-- Kind `both`: two builders, one after the other, on the same branch. First part `logic` (Opus): the "Backend checks" and the acceptance lines that change state or data. Then part `UI` (`model: "sonnet"`): the "UI steps". Give the second builder the commits and the changed files of the first. The UI builder may edit only the files that draw a screen; a shared file (a translation catalog, a handler that draws and acts) belongs to the logic builder, and the UI builder adds only the UI lines in it. A UI builder that finds that its part needs a logic change stops and returns it: send that change to a logic builder, then start the UI builder again with the new commits. At most 2 such rounds; then stop and ask the user.
+- Kind `backend`: one builder, part `logic` (the model of "Builder model").
+- Kind `UI`: one builder, part `UI` (Sonnet).
+- Kind `both`: two builders, one after the other, on the same branch. First part `logic` (the model of "Builder model"): the "Backend checks" and the acceptance lines that change state or data. Then part `UI` (Sonnet): the "UI steps". Give the second builder the commits and the changed files of the first. The UI builder may edit only the files that draw a screen; a shared file (a translation catalog, a handler that draws and acts) belongs to the logic builder, and the UI builder adds only the UI lines in it. A UI builder that finds that its part needs a logic change stops and returns it: send that change to a logic builder, then start the UI builder again with the new commits. At most 2 such rounds; then stop and ask the user.
 
 Each builder commits on the branch. A question from it: ask the user, then send the answer back. When it stops with a disagreement about `expected.md`, check the source that it names. When the source agrees with the builder, start `dispatch-spec` again to correct that line. When it does not, the builder follows `expected.md`.
 
@@ -146,7 +154,7 @@ Follow `references/review.md`. It merges the newest `origin/<default>` first, ru
 - When "Where the branch runs" has no env for that kind, write "e2e not run: no env" in `report.md` and in the PR body. A UI change then still gets step 9. A backend change with no env goes on with the review and the tests only, and the PR body says that no e2e ran.
 
 **A fail:** write it in the "Bugs found in E2E" list of `report.md` with the round, the step, what broke, and the cause (`code`, `expected`, `env`).
-- Cause `code`: send the fail to `dispatch-builder` as a fix round (a UI step fail: `model: "sonnet"`; a backend check fail: the default). Then run the gate, a re-review of the fix commits (`references/review.md`, re-review), and the failed e2e part again.
+- Cause `code`: send the fail to `dispatch-builder` as a fix round, with the model of "Builder model" for the part that fails. Then run the gate, a re-review of the fix commits (`references/review.md`, re-review), and the failed e2e part again.
 - Cause `expected`: the expected text is wrong. Check its source. Correct it with `dispatch-spec`, and record a miss for the retro (`references/retro.md`, "Automatic triggers").
 - Cause `env`, or the third fail of the same step ("Fix rounds"): stop. Run `dispatch-step 7 e2e --wait "<the fail in one line>"`, keep the env, and wait for the user.
 
@@ -173,7 +181,7 @@ A UI change is a change that a user can see: a screen, a message, a button, a te
 2. End your turn with the test message below. Put nothing after it.
 3. Only a clear OK counts ("ok", "works", 👍). Answer each question in the same short style.
 4. While the user tests, never change the branch: no edit, no commit, no merge of `main`, no push, unless the user asks (the user's rule, 2026-11-20). The merge of the newest `main` waits for step 10.1, and the test message says so in its last line: "After your OK: I merge the newest main, run the checks again, and send a new short test only when a screen you tested changes."
-5. A bug report: tell the user the cause and the fix you propose. Only when the user asks for the fix: send it to `dispatch-builder` (a screen bug: `model: "sonnet"`; a logic bug: the default), run the gate, a re-review of the fix commits, and push. Send a new test message with only what changed. Record each bug for the retro (`references/retro.md`).
+5. A bug report: tell the user the cause and the fix you propose. Only when the user asks for the fix: send it to `dispatch-builder` with the model of "Builder model" for the part of the bug, run the gate, a re-review of the fix commits, and push. Send a new test message with only what changed. Record each bug for the retro (`references/retro.md`).
 
 ## Step 10: Done
 

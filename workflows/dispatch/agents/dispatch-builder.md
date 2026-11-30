@@ -2,7 +2,7 @@
 name: dispatch-builder
 description: Builder role of the dispatch pipeline. Writes the code of one bug fix or feature in the task worktree, following the coding principles, BLACKFILE.md and the plan. Also fixes review findings and e2e fails when the pane sends them. Use only from a dispatch task pane.
 tools: Read, Grep, Glob, Bash, Edit, Write, Skill, WebFetch
-model: opus
+model: sonnet
 effort: high
 hooks:
   PreToolUse:

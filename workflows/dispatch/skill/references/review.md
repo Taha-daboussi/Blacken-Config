@@ -74,7 +74,7 @@ No findings: go to step 5.
 
 ## Step 3: Fix
 
-1. Send the findings to `dispatch-builder` as a fix round, with the report paths. For many findings in separate files, start one builder for each group of files, at the same time, and tell each one its files only. A group with only UI-part findings (`references/pipeline.md`, "UI part and logic part") gets `model: "sonnet"`; a group with any logic-part finding gets the default (Opus).
+1. Send the findings to `dispatch-builder` as a fix round, with the report paths. For many findings in separate files, start one builder for each group of files, at the same time, and tell each one its files only. Each group gets Sonnet, the default; a group with a logic-part finding gets `model: "opus"` only in a case of "Builder model" (`references/pipeline.md`).
 2. The builder confirms each finding first, and declines a finding that is not valid with the reason in the commit message.
 3. Run the gate and the scoped tests one time. Push.
 
