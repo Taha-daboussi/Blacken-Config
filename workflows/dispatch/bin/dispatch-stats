@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import argparse, bisect, glob, json, os, re, subprocess, sys, time
+import argparse, bisect, glob, json, os, re, statistics, subprocess, sys, time
 from collections import OrderedDict, defaultdict
 from datetime import datetime
 
@@ -119,9 +119,21 @@ def add(tokens, model, v):
         old[i] += x
 
 
+def busy_spans(times, spans):
+    merged = []
+    for a, b in sorted([(a, min(b, a + IDLE)) for a, b in zip(times, times[1:])] +
+                       [(s, s + d) for s, d, k in spans if k == "subagent"]):
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    return merged
+
+
 def per_step(rows, times, spans, usage, now):
     out = OrderedDict()
     keys = []
+    busy = busy_spans(times, spans)
     for i, (t0, n, label, waiting) in enumerate(rows):
         t1 = rows[i + 1][0] if i + 1 < len(rows) else (t0 if label == "closed" else max(now, t0))
         key = f"{n} {label}"
@@ -133,6 +145,10 @@ def per_step(rows, times, spans, usage, now):
             continue
         inside = [t for t in times if t0 <= t < t1]
         s["active"] = s.get("active", 0) + sum(min(b - a, IDLE) for a, b in zip(inside, inside[1:]))
+        if times:
+            work = sum(max(0, min(b, t1) - max(a, t0)) for a, b in busy)
+            s["busy"] = s.get("busy", 0) + work
+            s["idle"] = s.get("idle", 0) + max(0, t1 - t0 - work)
         for start, dur, k in spans:
             if t0 <= start < t1:
                 s[k] = s.get(k, 0) + dur
@@ -251,29 +267,30 @@ def total(t, k):
     return sum(s.get(k, 0) for s in t["steps"].values())
 
 
-NOTE = ("Tokens: new input = input + cache write; output includes thinking. Cost $ splits the cost that Claude Code saved "
+NOTE = ("Time: busy = the pane or a sub-agent works (pane gaps over 10 min do not count); idle = the step is open, "
+        "nothing runs, and the pane does not wait for the user (dispatch-step --wait). "
+        "Tokens: new input = input + cache write; output includes thinking. Cost $ splits the cost that Claude Code saved "
         "for the session by the token mix (cache read 0.1, cache write 1.25 or 2, output 5 times the input price). "
         "? = no saved cost for that model yet.")
 
 
 def markdown(name, t, rates):
     r = task_rates(t, rates)
-    lines = [f"Time and tokens per step for `{name}` (minutes; active time leaves out gaps over {IDLE // 60} min; "
-             "parallel sub-agents add up; tokens and cost include the sub-agents):", "",
-             "| Step | Wall | Wait for the user | Active | Sub-agents | Browser | New input | Cache read | Output | Cost $ |",
-             "|---|---|---|---|---|---|---|---|---|---|"]
+    cols = ["wall", "wait", "busy", "idle", "active", "subagent", "browser"]
+    lines = [f"Time and tokens per step for `{name}` (minutes; active = the pane alone; parallel sub-agents add up; "
+             "tokens and cost include the sub-agents):", "",
+             "| Step | Wall | Wait for the user | Busy | Idle | Active | Sub-agents | Browser | New input | Cache read | Output | Cost $ |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for step, s in t["steps"].items():
         n, c, o = sums(s["tokens"])
-        lines.append(f"| {step} | {m(s['wall'])} | {m(s.get('wait', 0))} | {m(s.get('active', 0))} | "
-                     f"{m(s.get('subagent', 0))} | {m(s.get('browser', 0))} | {tok(n)} | {tok(c)} | {tok(o)} | "
-                     f"{usd(price(s['tokens'], r))} |")
+        lines.append(f"| {step} | " + " | ".join(m(s.get(k, 0)) for k in cols) +
+                     f" | {tok(n)} | {tok(c)} | {tok(o)} | {usd(price(s['tokens'], r))} |")
     n, c, o = sums(model_totals(t))
-    lines.append(f"| total | {m(total(t, 'wall'))} | {m(total(t, 'wait'))} | {m(total(t, 'active'))} | "
-                 f"{m(total(t, 'subagent'))} | {m(total(t, 'browser'))} | {tok(n)} | {tok(c)} | {tok(o)} | "
-                 f"{usd(price(model_totals(t), r))} |")
+    lines.append("| total | " + " | ".join(m(total(t, k)) for k in cols) +
+                 f" | {tok(n)} | {tok(c)} | {tok(o)} | {usd(price(model_totals(t), r))} |")
     lines += ["", NOTE]
     if not t["log"]:
-        lines += ["", "No session log found for this task: active, sub-agent, browser, token and cost values are 0."]
+        lines += ["", "No session log found for this task: busy, idle, active, sub-agent, browser, token and cost values are 0."]
     return "\n".join(lines)
 
 
@@ -283,31 +300,42 @@ def grid(rows):
 
 
 def table(tasks, rates):
-    head = ["task", "last step", "wall", "wait", "active", "subagents", "browser", "output", "cost $"]
-    rows = [head] + [[n[:40], t["last"], m(total(t, "wall")), m(total(t, "wait")), m(total(t, "active")),
-                      m(total(t, "subagent")), m(total(t, "browser")), tok(sums(model_totals(t))[2]),
-                      usd(price(model_totals(t), task_rates(t, rates)))] for n, t in tasks.items()]
+    head = ["task", "last step", "wall", "wait", "busy", "idle", "active", "subagents", "browser", "output", "cost $"]
+    rows = [head] + [[n[:40], t["last"]] + [m(total(t, k)) for k in ("wall", "wait", "busy", "idle", "active", "subagent", "browser")]
+                     + [tok(sums(model_totals(t))[2]), usd(price(model_totals(t), task_rates(t, rates)))]
+                     for n, t in tasks.items()]
     return grid(rows)
 
 
-def rank(groups, first, count, active):
+def h(sec):
+    return f"{sec / 3600:.1f}"
+
+
+def rank(groups, first, count, timed, by):
     grand = sum(g["cost"] for g in groups.values())
-    head = [first, count] + (["active min"] if active else []) + ["cost $", "share", "cost $ per task", "new input",
-                                                                  "cache read", "output"]
+    head = [first, count] + (["busy h", "busy min per task", "idle h", "wait h"] if timed else []) + [
+        "cost $", "share", "cost $ per task", "new input", "cache read", "output"]
     rows = [head]
-    for k, g in sorted(groups.items(), key=lambda kv: -kv[1]["cost"]):
+    key = (lambda kv: -sum(kv[1]["busy"])) if by == "time" and timed else (lambda kv: -kv[1]["cost"])
+    for k, g in sorted(groups.items(), key=key):
         n, c, o = sums(g["tokens"])
-        rows.append([k, str(g["n"])] + ([m(g["active"])] if active else []) +
+        time_cols = [h(sum(g["busy"])), m(statistics.median(g["busy"])) if g["busy"] else "-", h(g["idle"]), h(g["wait"])]
+        rows.append([k, str(g["n"])] + (time_cols if timed else []) +
                     [f"{g['cost']:.2f}" + ("+?" if g["unknown"] else ""), f"{100 * g['cost'] / grand:.0f}%" if grand else "-",
                      f"{g['cost'] / max(g['tasks'], 1):.2f}", tok(n), tok(c), tok(o)])
     return grid(rows)
 
 
-def group(groups, key, tokens, rates, active, n, task_name):
-    g = groups.setdefault(key, {"n": 0, "tasks": set(), "active": 0, "cost": 0.0, "unknown": False, "tokens": {}})
+def group(groups, key, tokens, rates, s, n, task_name):
+    g = groups.setdefault(key, {"n": 0, "tasks": set(), "busy": [], "idle": 0, "wait": 0, "cost": 0.0, "unknown": False,
+                                "tokens": {}})
     g["n"] += n
     g["tasks"].add(task_name)
-    g["active"] += active
+    if s is not None:
+        if "busy" in s:
+            g["busy"].append(s.get("busy", 0))
+        g["idle"] += s.get("idle", 0)
+        g["wait"] += s.get("wait", 0)
     p = price(tokens, rates)
     if p is None:
         g["unknown"] = True
@@ -317,19 +345,29 @@ def group(groups, key, tokens, rates, active, n, task_name):
         add(g["tokens"], model, v)
 
 
-def steps_report(tasks, rates):
+def steps_report(tasks, rates, by):
     steps, roles = {}, {}
+    open_tasks = [f"{n} ({t['last']})" for n, t in tasks.items() if not t["last"].endswith(" closed")]
+    tasks = {n: t for n, t in tasks.items() if t["last"].endswith(" closed")}
+    if not tasks:
+        die("--steps counts only closed tasks, and no closed task matches")
     for name, t in tasks.items():
         r = task_rates(t, rates)
         for step, s in t["steps"].items():
-            group(steps, step, s["tokens"], r, s.get("active", 0), 1, name)
+            group(steps, step, s["tokens"], r, s, 1, name)
         for role, x in t.get("roles", {}).items():
-            group(roles, role, x["tokens"], r, 0, x["agents"] if role != "pane" else 1, name)
+            group(roles, role, x["tokens"], r, None, x["agents"] if role != "pane" else 1, name)
     for g in list(steps.values()) + list(roles.values()):
         g["tasks"] = len(g["tasks"])
-    return (f"Most expensive steps over {len(tasks)} tasks (tokens and cost include the sub-agents of the step):\n\n"
-            + rank(steps, "step", "tasks", True) + "\n\nCost by role (pane = the task pane itself):\n\n"
-            + rank(roles, "role", "agents", False) + "\n\n" + NOTE + "\n'+?' = some tokens of that row have no price yet.")
+    busy = sum(sum(g["busy"]) for g in steps.values())
+    idle = sum(g["idle"] for g in steps.values())
+    wait = sum(g["wait"] for g in steps.values())
+    return (f"Steps over {len(tasks)} closed tasks, sorted by {'busy time' if by == 'time' else 'cost'}. "
+            f"All steps: busy {h(busy)} h, idle {h(idle)} h, wait for the user {h(wait)} h. "
+            "Tokens and cost include the sub-agents of the step.\n\n"
+            + rank(steps, "step", "tasks", True, by) + "\n\nCost by role (pane = the task pane itself):\n\n"
+            + rank(roles, "role", "agents", False, by) + "\n\n" + NOTE + "\n'+?' = some tokens of that row have no price yet."
+            + (f"\n\nLeft out, not closed ({len(open_tasks)}): " + ", ".join(open_tasks) if open_tasks else ""))
 
 
 def save_pane():
@@ -352,7 +390,8 @@ def main():
                                              "task folder and the Claude session logs of the task pane and its sub-agents.")
     ap.add_argument("filter", nargs="?", default="", help="only tasks whose slug contains this text, e.g. daw-26")
     ap.add_argument("--md", action="store_true", help="markdown table for one task, for an issue comment")
-    ap.add_argument("--steps", action="store_true", help="rank the steps and the sub-agent roles by cost over all matching tasks")
+    ap.add_argument("--steps", action="store_true", help="rank the steps and the sub-agent roles over all matching tasks")
+    ap.add_argument("--by", choices=("cost", "time"), default="cost", help="sort of --steps: cost (default) or busy time")
     ap.add_argument("--save", action="store_true",
                     help=f"write {SAVED} in the task folder; in a dispatch pane the pane's task, else each matching closed task")
     ap.add_argument("--json", action="store_true")
@@ -389,7 +428,7 @@ def main():
             die(f"--md needs one task, {len(tasks)} match: {', '.join(tasks)}")
         print(markdown(*next(iter(tasks.items())), rates))
     elif a.steps:
-        print(steps_report(tasks, rates))
+        print(steps_report(tasks, rates, a.by))
     else:
         print(table(tasks, rates))
 
