@@ -1,0 +1,243 @@
+{
+  "terminal_menu": "menu-space",
+  "id": "rc35ec2b3db63ccc9768b593f64332e1f",
+  "type": "column",
+  "children": [
+    {
+      "id": "root",
+      "cloned_from": {
+        "name": "main",
+        "version": "0.1.16"
+      },
+      "type": "row",
+      "children": [
+        {
+          "id": "sidebar",
+          "type": "column",
+          "children": [
+            {
+              "id": "brand",
+              "type": "block",
+              "content": {
+                "mod": "workspace-chrome"
+              },
+              "size": {
+                "px": 46
+              },
+              "window_drag": true
+            },
+            {
+              "id": "sidebar-lists",
+              "type": "column",
+              "children": [
+                {
+                  "id": "spaces",
+                  "type": "block",
+                  "content": {
+                    "mod": "spaces"
+                  },
+                  "size": {
+                    "weight": 1
+                  },
+                  "min": 90
+                },
+                {
+                  "id": "agents",
+                  "type": "block",
+                  "content": {
+                    "mod": "agents-drag"
+                  },
+                  "size": {
+                    "weight": 1
+                  },
+                  "min": 90
+                }
+              ]
+            },
+            {
+              "id": "sidebar-footer",
+              "type": "block",
+              "content": {
+                "mod": "workspace-chrome",
+                "props": {
+                  "footer": true
+                }
+              },
+              "size": {
+                "px": 69
+              }
+            }
+          ],
+          "size": {
+            "px": 268
+          },
+          "min": 44,
+          "max": 480,
+          "background": "chrome",
+          "resizable": false
+        },
+        {
+          "id": "work",
+          "type": "column",
+          "children": [
+            {
+              "id": "tabs",
+              "type": "block",
+              "content": {
+                "mod": "tabs-drop"
+              },
+              "size": {
+                "px": 42
+              },
+              "window_drag": true
+            },
+            {
+              "id": "work-body",
+              "type": "row",
+              "children": [
+                {
+                  "id": "main",
+                  "type": "block",
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "header": {
+                        "content": {
+                          "mod": "pane-drag"
+                        },
+                        "reveal": "always",
+                        "height": 30,
+                        "position": "top"
+                      },
+                      "background": "background",
+                      "border": {
+                        "width": 1,
+                        "color": "border"
+                      },
+                      "focus": {
+                        "width": 1,
+                        "color": "accent"
+                      },
+                      "radius": 10,
+                      "gap": 8,
+                      "lone": true
+                    }
+                  }
+                },
+                {
+                  "id": "panel",
+                  "type": "column",
+                  "children": [
+                    {
+                      "id": "panel-body",
+                      "type": "stack",
+                      "children": [
+                        {
+                          "id": "files",
+                          "type": "block",
+                          "content": {
+                            "mod": "files-space",
+                            "props": {
+                              "roots": {
+                                "sp7eeed64957d3160eb6f81d81a240cb27": "~/Desktop/work/Repos/ROAS-X-1DSLABS",
+                                "sp4e152204da53281b76f515ddc563a095": "~/sandbox/DawnTrade/core",
+                                "sp7c8cd31f78859a027fc4af1e10472fb6": "~/Desktop/work/Repos/monorepo",
+                                "pcpc/spf6d99fc06ebc5278dd85b8a662b902cf": "C:/Users/pc/Desktop/Blacken/work/repos/monorepo",
+                                "hjazna-mbp/spdb9f36eed9589b4601b2d51e3176252f": "/home/dev/blacken/work/repos/dawn",
+                                "spbeb9f6bba1826d8e8e26791366d90a0f": "~/Blacken-Config"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "id": "changes",
+                          "type": "block",
+                          "content": {
+                            "mod": "changes-gh"
+                          }
+                        },
+                        {
+                          "id": "linear",
+                          "type": "block",
+                          "content": {
+                            "mod": "linear"
+                          }
+                        },
+                        {
+                          "id": "github",
+                          "type": "block",
+                          "content": {
+                            "mod": "github"
+                          }
+                        },
+                        {
+                          "id": "videos",
+                          "type": "block",
+                          "content": {
+                            "mod": "videos"
+                          }
+                        }
+                      ],
+                      "active": "files"
+                    }
+                  ],
+                  "size": {
+                    "px": 368
+                  },
+                  "min": 280,
+                  "max": 900,
+                  "hidden": true
+                }
+              ],
+              "padding": 8,
+              "gap": 8
+            },
+            {
+              "id": "status",
+              "type": "block",
+              "content": {
+                "mod": "workspace-status"
+              },
+              "size": {
+                "px": 28
+              }
+            }
+          ],
+          "resizable": false
+        }
+      ],
+      "background": "canvas",
+      "theme": {
+        "light": "paper",
+        "dark": "ink"
+      },
+      "terminal_padding": [
+        14,
+        12
+      ],
+      "divider": {
+        "width": 1,
+        "color": "border"
+      },
+      "titlebar": "none",
+      "traffic_lights": [
+        12,
+        16
+      ]
+    },
+    {
+      "id": "b3be265c5cba0dc5bd89a0c74b8362be6",
+      "type": "block",
+      "content": {
+        "mod": "over9k-usage"
+      },
+      "size": {
+        "px": 30
+      }
+    }
+  ],
+  "divider": {
+    "width": 1,
+    "color": "border"
+  }
+}
