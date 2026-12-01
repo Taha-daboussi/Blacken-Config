@@ -184,7 +184,7 @@ A UI change is a change that a user can see: a screen, a message, a button, a te
 2. `gh pr ready <PR>` (skip it when the PR is not a draft). Do the ready steps of BLACKFILE.md (for example a shared preview branch).
 3. `gh pr checks <PR> --watch`. Wait for the test check of BLACKFILE.md. When it shows `skipping`, no test ran: run the command again. A red check is a P1 (step 8.4).
 4. Merge when BLACKFILE.md "Merge" says so.
-5. Issue state Done (BLACKFILE.md), with the comment it names. Run `dispatch-stats <slug> --md` for the time table. Boards.
+5. Issue state Done (BLACKFILE.md), with the comment it names. Run `dispatch-stats <slug> --md` for the time and token table. Boards.
 6. Team posts of BLACKFILE.md, when it names any.
 7. Learn: when this task has a miss (a bug from the user in step 9, an e2e fail with cause `expected`), run the retro of `references/retro.md` now, before you close.
 8. Knowledge: save the business facts that the task learned, with `references/knowledge.md`.

@@ -69,8 +69,8 @@ The "Models" section of the `BLACKFILE` of a project can override these values. 
   - `dispatch-eval`: prepares, runs (step `check`) and records the eval cases of the learn loop, also against a draft (`--skill`, `--agents`, `--config`) and across all repos (`--all-repos`)
   - `dispatch-draft`: puts a learn-loop mitigation on a draft branch (skill repo or private config repo), then applies or drops it after the user answers
   - `dispatch-guard-expected`: the hook that stops the builder from editing `expected.md`
-  - `dispatch-close`: closes the pane of a dispatch task when it is done
-  - `dispatch-stats`: the time per step of one task (wall, wait, active, sub-agents, browser), from `steps.tsv` and the Claude session logs
+  - `dispatch-close`: closes the pane of a dispatch task when it is done, then saves its `stats.json` (`dispatch-stats --save`)
+  - `dispatch-stats`: the time, tokens and cost per step of one task (wall, wait, active, sub-agents, browser, new input, cache read, output, cost $), from `steps.tsv` and the Claude session logs of the pane and its sub-agents. `--steps` ranks the steps and the sub-agent roles by cost over all tasks of the repo. `--save` writes `stats.json` in the task folder, so the numbers stay after Claude Code deletes old session logs; run it in a repo to save its old closed tasks.
 - `statusline/dispatch-segment.sh` goes to `~/.local/bin/dispatch-statusline`: the footer part
 - `hooks/dispatch-main.sh` goes to `~/.claude/hooks`. Optional `SessionStart` hook: it tells each herdr session that `dispatch` did not start that it is the dispatcher.
 
