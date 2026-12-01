@@ -3,7 +3,7 @@
 A Claude Code workflow for herdr (or tmux). One dispatcher session takes each task (an issue, a PR, review comments, an error, a "watch the logs" job) and starts one Claude pane for it in the right herdr tab, or in a window of the tmux session `dispatch` outside herdr, with its own git worktree. That pane runs the whole pipeline with role sub-agents, each with a fixed model:
 
 ```
-1 intake -> 2 plan + grill (only for big tasks) -> 3 expected result (written before the code)
+1 intake -> 2 plan + probes + grill (only for big tasks) -> 3 expected result (written before the code)
 -> 4 build -> 5 simplify, gate, scoped tests -> 6 review (merge main, finders A-D, the team review tool)
 -> 7 e2e (backend run, or UI runner + text diff + fresh judge) -> 8 draft PR + CI tests
 -> 9 manual test (UI changes only) -> 10 ready, done, learn from misses, close
@@ -21,15 +21,16 @@ The pane itself runs plain `claude`, so it uses the default model and effort of 
 |---|------|-------------|-------|--------|
 | 1 | Intake | the pane | session default | session default |
 | 2 | Plan | `dispatch-planner` | Opus | high |
+| 2 | Probes (the plan's experiments) | `dispatch-prober` | Sonnet | medium |
 | 2 | Simpler way check | `dispatch-challenger` | Opus | high |
 | 2 | Plan check | `dispatch-critic` | Opus | high |
 | 3 | Expected result | `dispatch-spec` | Sonnet | medium |
-| 4 | Build (logic) | `dispatch-builder` | Opus | high |
-| 4 | Build (UI and UX) | `dispatch-builder` with `model: sonnet` | Sonnet | high |
+| 4 | Build (logic and UI) | `dispatch-builder` | Sonnet | high |
+| 4 | Build (logic part of a bug with no plan, or of a money path) | `dispatch-builder` with `model: opus` | Opus | high |
 | 5 | Simplify, gate, rule scan | the pane (`/simplify`) | session default | session default |
 | 6 | Review finders A-D, final check | `dispatch-reviewer` | Opus | high |
 | 6 | Disprove, re-review, main-changes list | `dispatch-reviewer` with `model: sonnet` | Sonnet (Opus for a money path) | high |
-| 6 | Fixes | `dispatch-builder` | Opus, or Sonnet for UI-only fixes | high |
+| 6 | Fixes | `dispatch-builder` | the model of the build of that part | high |
 | 7 | Backend e2e | `dispatch-e2e-backend` | Sonnet | medium |
 | 7 | UI e2e runner (desktop and phone) | `dispatch-e2e-ui` | Sonnet | medium |
 | 7 | UI judge | `dispatch-ui-judge` | Sonnet | medium |
@@ -48,7 +49,7 @@ The "Models" section of the `BLACKFILE` of a project can override these values. 
   - `SKILL.md`: the dispatcher
   - `references/`: the pane steps (`pipeline.md`), `planning.md`, `review.md`, `e2e-ui.md`, `e2e-backend.md`, `ui-rules.md`, `feedback.md`, `retro.md`, `init.md`, `coding-principles.md`
   - `templates/`: `BLACKFILE.md`, `expected.md`, `miss.md`, `eval.md`
-- `agents/` go to `~/.claude/agents` (symlinks; keep them in user scope: Claude Code skips the frontmatter hooks of an agent in a project folder that is not trusted, so the `expected.md` guard would not run): `dispatch-planner`, `dispatch-challenger`, `dispatch-critic`, `dispatch-spec`, `dispatch-builder`, `dispatch-reviewer`, `dispatch-e2e-backend`, `dispatch-e2e-ui`, `dispatch-ui-judge`, `dispatch-feedback`, `dispatch-retro`, `dispatch-knowledge-critic`
+- `agents/` go to `~/.claude/agents` (symlinks; keep them in user scope: Claude Code skips the frontmatter hooks of an agent in a project folder that is not trusted, so the `expected.md` guard would not run): `dispatch-planner`, `dispatch-prober`, `dispatch-challenger`, `dispatch-critic`, `dispatch-spec`, `dispatch-builder`, `dispatch-reviewer`, `dispatch-e2e-backend`, `dispatch-e2e-ui`, `dispatch-ui-judge`, `dispatch-feedback`, `dispatch-retro`, `dispatch-knowledge-critic`
 - `skills/`: `grilling`, `domain-modeling`, `grill-with-docs`, vendored from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, commit `abeeaf9`)
 - `bin/` goes to `~/.local/bin` (symlinks)
   - `dispatch`: makes the worktree and the task folder, picks or makes the tab, and starts `claude` with the prompt

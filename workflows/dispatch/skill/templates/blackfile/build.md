@@ -31,4 +31,4 @@ Rules that a script checks on each added line of the branch (`dispatch-rule-scan
 ## Models
 
 - Overrides of the default model of a role, for example `reviewer: opus only`.
-- UI part paths (built with Sonnet) and logic part paths (built with Opus), when the split is not clear from the change, for example `UI: templates/, *_screen.go; logic: internal/trade/, internal/store/`.
+- UI part paths and logic part paths (`references/pipeline.md`, "UI part and logic part"), when the split is not clear from the change, for example `UI: templates/, *_screen.go; logic: internal/trade/, internal/store/`.

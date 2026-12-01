@@ -18,7 +18,16 @@ Plan when one of these is true, unless the prompt says `--no-plan`:
 1. Read `task.md`, BLACKFILE.md, the issue and its comments, the spec and its images, the misses of the area, and the code that the task touches: each caller of each function that will change, and each screen of the same family.
    - Business library: run `dispatch-knowledge` in the worktree. When it prints a path, read `AGENTS.md` and `INDEX.md` there, and follow the index to the facts of this task (the product, the users, past team decisions, known issues, gaps). Use only what the index points to; never assume a file path inside the library. Cite each fact with its library file. No output: the repo has no library.
 2. Find each fact yourself. A fact is not a question for the user.
-3. Write `plan.md`:
+3. Be empirical: write `probes.md` (the pane runs it, "Probes" below). Each probe tests one fact that a decision of the plan depends on. Skip the facts that change no decision.
+   - Each probe: an id `P1`, `P2`, ...; the claim; the kind (`control` or `edge`); the run (a command, a test, a read-only query, a call on the test env), written so that a person can run it as it is; the result if the claim holds; the result that breaks the claim. A run that cannot break the claim proves nothing: change the run.
+   - `P1` is the control: one happy-path run of today's code (the normal input, the normal user). It shows that the setup works. When the control fails, no other result counts: fix the setup and run again.
+   - Most probes are edge cases, picked where the risk is: real items of the set (the items that our users used, not only the top few), other users and roles, missing and default values, the failure path (an error, a timeout, a stop in the middle), old rows, and two actors at the same time. A green happy path does not prove an edge case, and a green edge case does not prove the happy path.
+   - The acceptance path: for each acceptance line that a user checks on a screen, one `edge` probe follows the path of that user from the entry route of the line: the list or link that leads to the item, and the endpoint and query that feed it, run as that user (their role, their rows). The claim: the item reaches that user on this path once the planned change is in. A step where the item stays hidden for that user is in Changes, or it is a question.
+   - The checks of "Removed gates" item 3 and the durations of "Timing" are probes too.
+   - Read-only commands that do not run the project (`git`, `rg`, `gh` reads) are reading, not probes: run them yourself.
+   - No fact that a run can show: write `none` and the reason in `probes.md`.
+4. When the probes ran, read each `probes/P<n>.txt`. Write the result of each probe in `probes.md`: `holds`, `broken` (with the line of the output that breaks it), or `not run`. A broken claim changes the plan, or it is a new probe for the next round.
+5. Write `plan.md`:
    - Business brief and Words: first, from `<skill>/templates/brief.md`. Take the facts from the business library, the issue, and the code; put each missing fact under "Unknown" as a question. Never invent a business reason.
    - Goal: one paragraph.
    - Changes: the files and functions, the shared builders or helpers to reuse, the migration order, the money-path order.
@@ -27,7 +36,21 @@ Plan when one of these is true, unless the prompt says `--no-plan`:
    - Risks against the base: each failure where the change loses more than the base today (fewer working copies, a new window or gap, an event lost for good, a check that goes away). One line each, with an id `R1`, `R2`, ...: what goes wrong, when, the cost, and what the base does. Write `- none` when there is none. Never write "rare" or "accepted" here: only the user accepts.
    - Timing: each time value that the plan sets or depends on (a cap, a timeout, a lease, a renew or tick period, a phase, a budget). Name the work that it waits on or that must fit in it, and the real duration of that work in each case that the change covers (each chain, region, provider or queue): p50 and max from production metrics or logs (read under the cost rules of the repo), or derived from a measure (for example items per run x the time between items), with the source and the date. A configured interval or a timeout is not a duration. Write the check: a cap or a lease at or above the max duration; a period, a phase or an offset only where the work fits in it, and what happens on an overrun, compared with the code that it replaces. No measure: write the value under "Unknown" and in Risks, never as a fact.
    - Not in scope.
-4. Write `questions.md` as a design tree: each open decision, what it depends on, and the question in the form of `<skill>/templates/question.md`. Write your recommendation and its reason under each question, apart from the options, so that the pane can show it after the user picks. Each "Unknown" line of the brief is a question too. Mark the frontier: the decisions whose prerequisites are settled.
+   - Each fact that a decision depends on has a tag: `run P<n>` (a probe that holds) or `read` (code reading only). A `read` fact that a probe could show is a gap; a fact of a probe that did not run goes under "Unknown".
+6. Write `questions.md` as a design tree: each open decision, what it depends on, and the question in the form of `<skill>/templates/question.md`. Write your recommendation and its reason under each question, apart from the options, so that the pane can show it after the user picks. Each "Unknown" line of the brief is a question too. Mark the frontier: the decisions whose prerequisites are settled.
+
+## Probes (sub-agent `dispatch-prober`)
+
+The planner returns `probes.md` first. When it lists probes (not `none`):
+
+1. Make the probe worktree at the commit of the task worktree: `git -C <main> worktree add --detach <task folder>/probe-wt $(git -C <worktree> rev-parse HEAD)`.
+2. Start `dispatch-prober` (Sonnet, the default) with the task folder, the probe worktree, the round, and the path of `test-env.md`. It writes `probes/P<n>.txt` and `probe-run.md`.
+3. Each probe that the prober marks NOT RUN with "needs <tool>": run it yourself with that tool, read only, when you have it. Save the command and the full output to `probes/P<n>.txt` and change its line in `probe-run.md`. You do not have the tool either: leave it NOT RUN.
+4. Remove the probe worktree: `git -C <main> worktree remove --force <task folder>/probe-wt`.
+5. Tell the same planner with `SendMessage` that the probes ran. It reads the outputs and writes `plan.md` and `questions.md`.
+6. When the planner returns new probes, run one more round (steps 1 to 5). At most 2 rounds. After that, each fact with no proof goes under "Unknown" in `plan.md`.
+
+A probe that the prober marks NOT RUN because of "Money path" or production: ask the user before you run it yourself. Never let a probe sign, pay, or send a message to a user.
 
 ## Challenger (sub-agent `dispatch-challenger`)
 
