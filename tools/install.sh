@@ -20,6 +20,11 @@ rsync -a "$repo/config/herdr-app/" "$app/"
 mkdir -p "$HOME/.claude/hooks"
 backup "$HOME/.claude/hooks/session-namer.sh"
 cp "$repo/claude/hooks/session-namer.sh" "$HOME/.claude/hooks/"
+for s in be-delusional be-ambitious; do
+  backup "$HOME/.claude/skills/$s"
+  mkdir -p "$HOME/.claude/skills/$s"
+  rsync -a "$repo/claude/skills/$s/" "$HOME/.claude/skills/$s/"
+done
 
 grep -rlF "__HOME__" "$tui" "$app" --include='*.json' --include='*.toml' --include='*.yml' --include='*.sh' --include='*.js' 2>/dev/null | while read -r f; do
   sed -i "s|__HOME__|$HOME|g" "$f"

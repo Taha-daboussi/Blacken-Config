@@ -24,6 +24,7 @@ tools/        the repo scripts and the sync units (systemd, Windows)
     - `agents-drag`, `pane-drag`, `tabs-drop`: drag an agent onto a tab to move it there
     - `herdr-md`, `linear`, `over9k-usage`, `revive`, `space-switcher`, `tmux-prefix`
 - `claude/hooks/session-namer.sh` goes to `~/.claude/hooks`. It names each Claude Code session, for example `DAW-16 E2E test copytrade limit entry`. Herdr shows these names in the agents list.
+- `claude/skills/be-delusional` and `claude/skills/be-ambitious` go to `~/.claude/skills`. They come from [DannyMac180/skills](https://github.com/DannyMac180/skills) (MIT). My change: each one loads only when I type its name.
 - `workflows/dispatch/`: one dispatcher session sends each task to one Claude pane in the right herdr tab, with its own git worktree; the pane runs the whole pipeline with role sub-agents. The private project files stay in `~/.config/dispatch/<repo>/BLACKFILE.md`, not here. See its README.
 - `slack-gw` and `discord-gw` moved to their own repos: [slack-gw](https://github.com/Taha-daboussi/slack-gw) (watch Slack over one websocket and reply in threads) and [discord-gw](https://github.com/Taha-daboussi/discord-gw) (read-only Discord listener). Clone each to `~/<tool>` and run its `install.sh`.
 - `tools/`

@@ -33,6 +33,9 @@ done
 
 mkdir -p "$repo/claude/hooks"
 cp "$HOME/.claude/hooks/session-namer.sh" "$repo/claude/hooks/"
+for s in be-delusional be-ambitious; do
+  rsync -a --delete "$HOME/.claude/skills/$s/" "$repo/claude/skills/$s/"
+done
 
 grep -rlF "$HOME" "$repo/config/herdr" "$repo/config/herdr-app" "$repo/claude" | while read -r f; do
   sed -i "s|$HOME|__HOME__|g" "$f"
