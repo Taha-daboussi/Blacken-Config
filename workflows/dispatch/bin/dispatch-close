@@ -6,6 +6,20 @@ die() { echo "dispatch-close: $*" >&2; exit 1; }
 log="${XDG_STATE_HOME:-$HOME/.local/state}/dispatch/close.log"
 mkdir -p "${log%/*}"
 now=$(date '+%Y-%m-%dT%H:%M:%S%z')
+stats=
+if [[ -z ${1:-} && -n ${DISPATCH_TASK_DIR:-} && -n ${DISPATCH_WORKTREE:-} && -s ${DISPATCH_TASK_DIR}/steps.tsv ]] && command -v python3 >/dev/null; then
+  stats="$(dirname "$(readlink -f "$0")")/dispatch-stats"
+fi
+
+save_stats() {
+  [[ -n $stats ]] || return 0
+  if command -v setsid >/dev/null; then
+    setsid -f bash -c 'sleep 7; "$0" --save || echo "dispatch-close: dispatch-stats --save failed for $DISPATCH_TASK_DIR"' "$stats" >>"$log" 2>&1 </dev/null
+  else
+    (sleep 7; "$stats" --save || echo "dispatch-close: dispatch-stats --save failed for $DISPATCH_TASK_DIR") >>"$log" 2>&1 </dev/null &
+    disown
+  fi
+}
 
 if [[ -n ${DISPATCH_TERM:-} && -z ${1:-} ]]; then
   [[ -n ${TMUX_PANE:-} ]] || die "DISPATCH_TERM is set, but this is not a tmux pane (TMUX_PANE unset)"
@@ -14,6 +28,7 @@ if [[ -n ${DISPATCH_TERM:-} && -z ${1:-} ]]; then
   echo "$now close $DISPATCH_TERM" >>"$log"
   "$(dirname "$(readlink -f "$0")")/dispatch-queue" kick --exclude "$DISPATCH_TERM" || echo "dispatch-close: could not start the queue drain" >&2
   tmux run-shell -b "sleep 2; tmux kill-window -t '$TMUX_PANE'"
+  save_stats
   echo "dispatch-close: $DISPATCH_TERM closes in 2s"
   exit 0
 fi
@@ -34,4 +49,5 @@ elif command -v perl >/dev/null; then
 else
   die "needs setsid or perl to close $term after this process ends"
 fi
+save_stats
 echo "dispatch-close: $term closes in 2s"
