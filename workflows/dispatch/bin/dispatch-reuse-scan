@@ -1,0 +1,337 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat >&2 <<'U'
+dispatch-reuse-scan: find code on the base branch that already does the job of code that this branch adds.
+Free finders list candidate pairs. An optional judge (a small model that reads only the pairs) keeps the pairs
+that do the same job.
+
+  dispatch-reuse-scan [--base <ref>] [--rules <build.md>] [--no-judge]
+
+Run it in the task worktree after you commit: it reads only commits. Default base: origin/<default>. Default rules: build.md next to the BLACKFILE of
+this repo (dispatch-context --path). Settings in the section "## Reuse scan", one on each line:
+
+  - finders: `dupl literals ccc`   the finders to run (dupl: copied Go code; literals: an address, a hash or a URL
+                                   that the base already has; ccc: code with the same meaning, cocoindex-code)
+  - paths: `<ERE>`                 the files to check (default: all)
+  - except: `<ERE>`                the files to skip, for example tests
+  - func: `<ERE>`                  a line that starts a function; ccc checks each new function on its own
+  - min lines: `8`                 the smallest block of new code that ccc checks (default 8)
+  - dupl threshold: `80`           dupl -t (default 80)
+  - ccc score: `0.80`              the lowest ccc score that counts (default 0.80)
+  - ccc index: `<dir>`             a worktree that keeps the ccc index of the base (default <main checkout>-reuse-index)
+  - ccc include: `**/*.go`         the globs that ccc indexes (default: the ccc defaults, every code and doc file)
+  - ccc exclude: `**/*_test.go`    more globs that ccc skips (needs ccc include)
+  - judge: `on`                    on or off (default on; --no-judge turns it off for one run)
+  - max pairs: `10`                the most pairs that the judge reads; the others print as "not judged"
+
+`finders: none` or no section: nothing to check. ERE is POSIX extended regex (grep -E).
+Judge model: $DISPATCH_REUSE_MODEL (default claude-haiku-5-5).
+Prints "<new file:lines> ~ <old file:lines> [<finder>] <verdict>" for each pair.
+Exit 0: no pair. Exit 1: pairs to answer (reuse, extend, or the reason for new code). Exit 2: a bad setting or a failed tool.
+U
+  exit 2
+}
+die() { echo "dispatch-reuse-scan: $*" >&2; exit 2; }
+note() { echo "dispatch-reuse-scan: $*" >&2; }
+
+base= rules= judge_flag=
+while (($#)); do
+  case $1 in
+    --base) (($# >= 2)) || usage; base=$2; shift 2 ;;
+    --rules) (($# >= 2)) || usage; rules=$2; shift 2 ;;
+    --no-judge) judge_flag=off; shift ;;
+    -h|--help) usage ;;
+    *) usage ;;
+  esac
+done
+
+git rev-parse --git-dir >/dev/null 2>&1 || die "not in a git repo"
+top=$(git rev-parse --show-toplevel)
+cd "$top"
+if [[ -z $base ]]; then
+  base=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null) || die "no origin/HEAD; pass --base"
+fi
+base_sha=$(git rev-parse --verify -q "$base^{commit}") || die "bad base: $base"
+if [[ -z $rules ]]; then
+  bf=$(dispatch-context --path) || die "this repo has no BLACKFILE; pass --rules"
+  rules=$(dirname "$bf")/build.md
+fi
+[[ -r $rules ]] || die "no rules file $rules"
+
+finders= paths= except= func= min_lines=8 dupl_t=80 ccc_score=0.80 ccc_index= ccc_include= ccc_exclude= judge=on max_pairs=10
+bt='`'
+while IFS= read -r line; do
+  if [[ $line =~ ^-[[:space:]]+none[[:space:]]*$ ]]; then
+    finders=none
+    continue
+  fi
+  [[ $line =~ ^-[[:space:]]+([a-z][a-z ]*[a-z]):[[:space:]]*(.*)$ ]] || die "bad setting line: $line"
+  key=${BASH_REMATCH[1]} val=${BASH_REMATCH[2]}
+  [[ $val =~ ^$bt([^$bt]*)$bt ]] && val=${BASH_REMATCH[1]}
+  case $key in
+    finders) finders=$val ;;
+    paths) paths=$val ;;
+    except) except=$val ;;
+    func) func=$val ;;
+    "min lines") min_lines=$val ;;
+    "dupl threshold") dupl_t=$val ;;
+    "ccc score") ccc_score=$val ;;
+    "ccc index") ccc_index=${val/#\~/$HOME} ;;
+    "ccc include") ccc_include=$val ;;
+    "ccc exclude") ccc_exclude=$val ;;
+    judge) judge=$val ;;
+    "max pairs") max_pairs=$val ;;
+    *) die "unknown setting \"$key\" in $rules" ;;
+  esac
+done < <(awk '/^## /{on = ($0 ~ /^## Reuse scan[[:space:]]*$/); next} on && /^- /' "$rules")
+
+if [[ -z $finders || $finders == none ]]; then
+  note "no \"Reuse scan\" finders in $rules; nothing to check"
+  exit 0
+fi
+[[ -n $judge_flag ]] && judge=$judge_flag
+for n in "$min_lines" "$dupl_t" "$max_pairs"; do [[ $n =~ ^[0-9]+$ ]] || die "not a whole number: $n"; done
+[[ $ccc_score =~ ^(0(\.[0-9]+)?|1(\.0+)?)$ ]] || die "ccc score must be from 0 to 1: $ccc_score"
+[[ $judge == on || $judge == off ]] || die "judge must be on or off: $judge"
+for r in "$paths" "$except" "$func"; do
+  [[ -z $r ]] && continue
+  rc=0; grep -Eq -- "$r" </dev/null || rc=$?
+  ((rc <= 1)) || die "bad regex: $r"
+done
+for f in $finders; do
+  case $f in dupl|literals|ccc) ;; *) die "unknown finder: $f" ;; esac
+done
+[[ -n $ccc_exclude && -z $ccc_include ]] && die "ccc exclude needs ccc include"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export PATHS=$paths EXCEPT=$except
+
+keep() {
+  awk -F"${2:-\t}" -v k="$1" '
+    ENVIRON["PATHS"] != "" && $k !~ ENVIRON["PATHS"] { next }
+    ENVIRON["EXCEPT"] != "" && $k ~ ENVIRON["EXCEPT"] { next }
+    { print }'
+}
+
+dirty=$(git status --porcelain --untracked-files=all | cut -c4- | keep 1)
+[[ -z $dirty ]] || die "commit these files first, the scan reads only commits: $(tr '\n' ' ' <<<"$dirty")"
+
+git diff -U0 --no-color "$base_sha...HEAD" >"$tmp/diff" || die "git diff $base...HEAD failed"
+awk -v OFS='\t' '
+  /^\+\+\+ / { file = ($0 == "+++ /dev/null") ? "" : substr($0, 7); next }
+  /^@@ / {
+    if (file == "") next
+    ko = split($2, o, ","); kn = split($3, n, ",")
+    start = substr(n[1], 2) + 0; cnt = (kn > 1) ? n[2] + 0 : 1; ocnt = (ko > 1) ? o[2] + 0 : 1
+    if (cnt > 0) print file, start, start + cnt - 1, (ocnt == 0 ? "pure" : "edit")
+  }' "$tmp/diff" | keep 1 >"$tmp/hunks"
+awk -v OFS='\t' '
+  /^\+\+\+ / { file = ($0 == "+++ /dev/null") ? "" : substr($0, 7); next }
+  /^@@ / { split($3, n, ","); line = substr(n[1], 2) + 0; next }
+  /^\+/ { if (file != "") print file, line, substr($0, 2); line++ }' "$tmp/diff" | keep 1 >"$tmp/added"
+
+if [[ ! -s $tmp/hunks ]]; then
+  note "no added lines in the checked files against $base"
+  exit 0
+fi
+
+: >"$tmp/cand"
+
+finder_dupl() {
+  command -v go >/dev/null || die "finder dupl needs go"
+  local files=() f
+  while IFS= read -r f; do files+=("$f"); done < <(git ls-files | grep '\.go$' | keep 1)
+  ((${#files[@]})) || return 0
+  go run github.com/mibk/dupl@v1.1.0 -plumbing -t "$dupl_t" "${files[@]}" >"$tmp/dupl" || die "dupl failed"
+  awk -F'\t' -v OFS='\t' '
+    function rng(x, r,   i, p) {
+      i = match(x, /:[0-9]+-[0-9]+$/)
+      if (!i) return 0
+      r["f"] = substr(x, 1, i - 1); split(substr(x, i + 1), p, "-"); r["s"] = p[1] + 0; r["e"] = p[2] + 0
+      return 1
+    }
+    function added(f, s, e,   k) {
+      for (k = 1; k <= n[f]; k++) if (lo[f, k] <= e && hi[f, k] >= s) return 1
+      return 0
+    }
+    NR == FNR { n[$1]++; lo[$1, n[$1]] = $2; hi[$1, n[$1]] = $3; next }
+    {
+      i = index($0, ": duplicate of ")
+      if (!i) next
+      if (!rng(substr($0, 1, i - 1), a) || !rng(substr($0, i + 15), b)) next
+      if (added(a["f"], a["s"], a["e"])) {
+        nf = a["f"]; ns = a["s"]; ne = a["e"]; of = b["f"]; os = b["s"]; oe = b["e"]
+      } else if (added(b["f"], b["s"], b["e"])) {
+        nf = b["f"]; ns = b["s"]; ne = b["e"]; of = a["f"]; os = a["s"]; oe = a["e"]
+      } else next
+      k1 = nf SUBSEP ns SUBSEP of SUBSEP os; k2 = of SUBSEP os SUBSEP nf SUBSEP ns
+      if ((k1 in seen) || (k2 in seen)) next
+      seen[k1] = 1
+      print nf, ns, ne, of, os, oe, "dupl", "-", "."
+    }' "$tmp/hunks" "$tmp/dupl" >>"$tmp/cand"
+}
+
+finder_literals() {
+  awk -F'\t' -v OFS='\t' '{
+      text = $0; sub(/^[^\t]*\t[^\t]*\t/, "", text)
+      while (match(text, /"[1-9A-HJ-NP-Za-km-z]{32,44}"|0x[0-9a-fA-F]{40}([0-9a-fA-F]{24})?|https?:\/\/[^"'"'"'` )]+/)) {
+        lit = substr(text, RSTART, RLENGTH); gsub(/"/, "", lit)
+        if (!(lit in seen)) { seen[lit] = 1; print $1, $2, lit }
+        text = substr(text, RSTART + RLENGTH)
+      }
+    }' "$tmp/added" >"$tmp/lits"
+  local file line lit rc
+  while IFS=$'\t' read -r file line lit; do
+    rc=0; git grep -n -I -F -e "$lit" "$base_sha" -- >"$tmp/grep" || rc=$?
+    ((rc <= 1)) || die "git grep failed for $lit"
+    cut -d: -f2- "$tmp/grep" | keep 1 : | FILE=$file LINE=$line awk -F: -v OFS='\t' '
+      $1 == ENVIRON["FILE"] { next }
+      {
+        text = $0; sub(/^[^:]*:[^:]*:/, "", text)
+        named = text ~ /^[[:space:]]*(export[[:space:]]+)?((const|var|let|static|final|public|private)[[:space:]]+)*[A-Za-z_][A-Za-z0-9_]*[[:space:]]*(:[^=]*)?:?=/
+        dir = ENVIRON["FILE"]; sub(/[^\/]*$/, "", dir)
+        near = substr($1, 1, length(dir)) == dir && index(substr($1, length(dir) + 1), "/") == 0
+        print (named ? 0 : 2) + (near ? 0 : 1), NR, ENVIRON["FILE"], ENVIRON["LINE"], ENVIRON["LINE"], $1, $2, $2, "literals", "-", "base"
+      }' | sort -t$'\t' -k1,1n -k2,2n | awk -F'\t' -v OFS='\t' 'NR <= 3 { print $3, $4, $5, $6, $7, $8, $9, $10, $11 }'
+  done <"$tmp/lits" >>"$tmp/cand"
+}
+
+ccc_index_dir() {
+  if [[ -n $ccc_index ]]; then
+    echo "$ccc_index"
+    return
+  fi
+  local main
+  main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+  echo "$main-reuse-index"
+}
+
+finder_ccc() {
+  command -v ccc >/dev/null || die "finder ccc needs cocoindex-code (uv tool install 'cocoindex-code[full]')"
+  command -v jq >/dev/null || die "finder ccc needs jq"
+  command -v flock >/dev/null || die "finder ccc needs flock"
+  local idx
+  idx=$(ccc_index_dir)
+  exec 9>"$idx.lock"
+  flock -w 3600 9 || die "the ccc index $idx is busy for more than 1 hour"
+  if [[ ! -d $idx ]]; then
+    note "first ccc index for this repo in $idx: it takes 10 minutes or more"
+    git worktree add -q --detach "$idx" "$base_sha" || die "git worktree add $idx failed"
+    (cd "$idx" && ccc init -f </dev/null >/dev/null) || die "ccc init in $idx failed"
+  else
+    git -C "$idx" checkout -q --detach "$base_sha" || die "git checkout in $idx failed"
+  fi
+  local excl globs g
+  excl=$(git rev-parse --path-format=absolute --git-common-dir)/info/exclude
+  grep -qxF '.cocoindex_code/' "$excl" 2>/dev/null || echo '.cocoindex_code/' >>"$excl"
+  if [[ -n $ccc_include ]]; then
+    {
+      echo 'include_patterns:'
+      read -ra globs <<<"$ccc_include"
+      for g in "${globs[@]}"; do printf -- "- '%s'\n" "$g"; done
+      echo 'exclude_patterns:'
+      read -ra globs <<<"**/.* **/node_modules **/vendor/* **/.cocoindex_code $ccc_exclude"
+      for g in "${globs[@]}"; do printf -- "- '%s'\n" "$g"; done
+    } >"$idx/.cocoindex_code/settings.yml"
+  fi
+  (cd "$idx" && ccc index </dev/null >"$tmp/ccc-index.log" 2>&1) || die "ccc index in $idx failed: $(tail -n 3 "$tmp/ccc-index.log")"
+
+  awk -F'\t' '$4 == "pure"' "$tmp/hunks" | while IFS=$'\t' read -r file s e _; do
+    FUNC=$func awk -v OFS='\t' -v s="$s" -v e="$e" -v min="$min_lines" -v f="$file" '
+      function flush(to) { if (cnt >= min && (ENVIRON["FUNC"] == "" || head ~ ENVIRON["FUNC"])) print f, bs, to; cnt = 0 }
+      NR < s { next }
+      NR > e { exit }
+      {
+        if (ENVIRON["FUNC"] != "" && $0 ~ ENVIRON["FUNC"] && cnt > 0) flush(NR - 1)
+        if (cnt == 0) { bs = NR; head = $0 }
+        cnt++; last = NR
+      }
+      END { if (cnt > 0) flush(last) }' "$file"
+  done >"$tmp/blocks"
+  [[ -s $tmp/blocks ]] || return 0
+  local file s e text
+  while IFS=$'\t' read -r file s e; do
+    text=$(sed -n "${s},${e}p" "$file")
+    text=${text:0:4000}
+    (cd "$idx" && ccc search --json --limit 3 -- "$text" </dev/null) >"$tmp/ccc.json" || die "ccc search failed"
+    FILE=$file jq -r --argjson min "$ccc_score" --arg s "$s" --arg e "$e" '
+      .results[]? | select(.score >= $min and .file_path != env.FILE)
+      | [env.FILE, $s, $e, .file_path, (.start_line | tostring), (.end_line | tostring), "ccc", (.score * 100 | floor / 100 | tostring), "base"]
+      | @tsv' "$tmp/ccc.json" | keep 4 >>"$tmp/cand"
+  done <"$tmp/blocks"
+}
+
+for f in $finders; do "finder_$f"; done
+
+awk -F'\t' '!seen[$1 FS $2 FS $3 FS $4 FS $5 FS $6]++' "$tmp/cand" >"$tmp/pairs"
+total=$(wc -l <"$tmp/pairs")
+if ((total == 0)); then
+  note "no pair against $base"
+  exit 0
+fi
+
+snippet() {
+  local rev=$1 file=$2 s=$3 e=$4
+  if ((e - s + 1 < 10)); then
+    s=$((s > 15 ? s - 15 : 1)); e=$((e + 15))
+  fi
+  ((e - s + 1 > 60)) && e=$((s + 59))
+  if [[ $rev == . ]]; then
+    sed -n "${s},${e}p" "$file"
+  else
+    git show "$rev:$file" 2>/dev/null | sed -n "${s},${e}p"
+  fi
+}
+
+: >"$tmp/verdicts"
+if [[ $judge == on ]]; then
+  if ! command -v claude >/dev/null; then
+    note "judge: no claude CLI; every pair prints as not judged"
+  else
+    {
+      echo "You check if code that a branch adds repeats code that the repo already has."
+      echo "For each pair: NEW is the added code, OLD is code that already exists."
+      echo "Answer one line for each pair, and nothing else: <number> <same|different> <reuse|extend|new> <reason, max 15 words>"
+      echo "same: OLD already does the job of NEW, so NEW can call OLD as it is (reuse) or with one more value parameter (extend)."
+      echo "For a pair found by literals: same when OLD gives the value a name (a constant, a variable, or a function) that NEW can use in place of the raw value."
+      echo "different: OLD does another job, or OLD only uses the same value with no name that NEW can use."
+      i=0
+      while IFS=$'\t' read -r nf ns ne of os oe finder score rev; do
+        i=$((i + 1))
+        ((i > max_pairs)) && break
+        [[ $rev == base ]] && rev=$base_sha
+        printf '\nPair %d (found by %s)\nNEW %s:%s-%s\n```\n' "$i" "$finder" "$nf" "$ns" "$ne"
+        snippet . "$nf" "$ns" "$ne"
+        printf '```\nOLD %s:%s-%s\n```\n' "$of" "$os" "$oe"
+        snippet "$rev" "$of" "$os" "$oe"
+        printf '```\n'
+      done <"$tmp/pairs"
+    } >"$tmp/prompt"
+    if (cd "$tmp" && timeout 180 claude -p --model "${DISPATCH_REUSE_MODEL:-claude-haiku-5-5}" --tools "" \
+      --setting-sources "" --strict-mcp-config --no-session-persistence <"$tmp/prompt" >"$tmp/answer" 2>"$tmp/answer.err"); then
+      awk -v OFS='\t' 'match($0, /^[0-9]+[[:space:]]+(same|different)/) {
+        n = $1 + 0; v = $2; a = ($3 ~ /^(reuse|extend|new)$/) ? $3 : ""
+        r = $0; sub(/^[0-9]+[[:space:]]+[a-z]+[[:space:]]+((reuse|extend|new)[[:space:]]*)?/, "", r)
+        print n, v, a, r }' "$tmp/answer" >"$tmp/verdicts"
+    else
+      note "judge: claude failed ($(head -c 200 "$tmp/answer.err" | tr '\n' ' ')); every pair prints as not judged"
+    fi
+  fi
+fi
+
+awk -F'\t' -v OFS='\t' '
+  FILENAME == ARGV[1] { v[$1] = $2; a[$1] = $3; r[$1] = $4; next }
+  {
+    tag = "[" $7 ($8 != "-" ? " " $8 : "") "]"
+    if (FNR in v && v[FNR] == "different") { dropped++; next }
+    verdict = (FNR in v) ? "same, " (a[FNR] != "" ? a[FNR] : "reuse") ": " r[FNR] : "not judged"
+    printf "%s:%s-%s ~ %s:%s-%s%s %s %s\n", $1, $2, $3, $4, $5, $6, ($9 == "base" ? " (base)" : ""), tag, verdict
+    shown++
+  }
+  END {
+    if (dropped) printf "dispatch-reuse-scan: the judge dropped %d pair(s) as a different job\n", dropped > "/dev/stderr"
+    exit (shown ? 1 : 0)
+  }' "$tmp/verdicts" "$tmp/pairs"

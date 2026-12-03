@@ -16,6 +16,16 @@ Rules that a script checks on each added line of the branch (`dispatch-rule-scan
 - no raw console: added `console\.(log|warn|error|info|debug)\(` in `^apps/` except `createWebLogger`
 - no test edits: file `(\.test\.|\.spec\.|/__tests__/|_test\.go$)`
 
+## Reuse scan
+
+Settings of `dispatch-reuse-scan` (the builder runs it after the rule scan), or `none`. It lists code on the base branch that already does the job of the new code. `dispatch-reuse-scan --help` lists every setting. Example for a Go repo:
+
+- finders: `dupl literals`
+- paths: `^(internal|cmd)/.*\.go$`
+- except: `_test\.go$`
+
+The `ccc` finder (same meaning, not same text) is optional. With its default model it found 2 of 3 seeded copies only in its top 10, so test it on the repo before you add it.
+
 ## Tests
 
 - Scoped local command: the tests of the changed packages and of the packages that import them, or `none`.
