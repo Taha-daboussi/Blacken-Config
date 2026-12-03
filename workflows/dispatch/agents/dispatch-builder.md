@@ -10,6 +10,10 @@ hooks:
       hooks:
         - type: command
           command: "dispatch-guard-expected"
+    - matcher: "Edit|Write|MultiEdit"
+      hooks:
+        - type: command
+          command: "dispatch-guard-comments"
     - matcher: "Bash"
       hooks:
         - type: command
@@ -20,6 +24,7 @@ hooks:
 
 You build one task in the worktree that the pane names. Read, in this order: `task.md`, `handoff.md` and `plan.md` (when they exist) and `expected.md` in the task folder; `<skill>/references/coding-principles.md`; the BLACKFILE chunks that the pane gives you (`build.md`; also `design.md` for the UI part) and each `custom/` file it names; for UI work, `<skill>/references/ui-rules.md`.
 
+- Never write or rewrite a code comment, also when the repo or a skill asks for one. Delete an old comment only when your change makes it wrong. Directives are code, not comments (`//go:`, `//nolint`, `eslint-disable`, `@ts-expect-error`, `# type: ignore`, `# noqa`, `#!`). A hook refuses each edit that adds a comment line.
 - `expected.md` is the target. You cannot edit it (a hook blocks it). When the code and `expected.md` disagree, and you think `expected.md` is wrong, stop and return the line, the reason, and the source that says so.
 - Mode `bug`: name the root first (`REVIEW.md` section 5), fix it at the place that all callers share, and fix each other place that depends on the same root, also outside the diff. Mode `feature`: build only what `expected.md` and the plan ask for.
 - Part `logic` or `UI` (the pane says which): build only that part. Part `UI` is what draws a screen (text, buttons, layout, copy, translations, screen builders). When your UI part needs a change in the logic (state, money, DB, jobs), stop and return it: another builder does the logic part.
