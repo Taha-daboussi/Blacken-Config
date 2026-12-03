@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat >&2 <<'U'
+dispatch-ledger-check: check the retro log (misses.md) of a repo against its misses/ and evals/ folders.
+
+  dispatch-ledger-check <repo>              check every row and every miss file of ~/.config/dispatch/<repo>
+  dispatch-ledger-check <repo> <id>...      check only these retro ids (retro step 9 runs this)
+  dispatch-ledger-check --all               check every repo folder that has a misses.md or a misses/ folder
+
+Each row of misses.md starts with the retro id (<YYYY-MM-DD>-<pr or key>-<n>). A problem is:
+a row with no id, an id in two rows, a row whose id has no misses/<id>.md and no evals/<id>.md,
+a miss file with no row, and a miss file with no evals/<id>.md. One line for each problem; exit 1 when there is one.
+U
+  exit 2
+}
+
+cfg=${XDG_CONFIG_HOME:-$HOME/.config}/dispatch
+id_re='^[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9-]+-[0-9]+$'
+
+check_repo() {
+  local repo=$1 dir=$cfg/$1 ledger=$cfg/$1/misses.md
+  shift
+  local -A rows=()
+  local fail=0 n=0 line id f
+  [[ -d $dir ]] || { echo "$repo: no folder $dir"; return 1; }
+  if [[ -f $ledger ]]; then
+    while IFS= read -r line || [[ -n $line ]]; do
+      n=$((n + 1))
+      [[ -z ${line//[[:space:]]/} ]] && continue
+      id=${line%%|*}
+      id=${id//[[:space:]]/}
+      if [[ ! $id =~ $id_re ]]; then
+        (($#)) || { echo "$repo: misses.md:$n has no retro id as its first field"; fail=1; }
+        continue
+      fi
+      if [[ -n ${rows[$id]-} ]]; then
+        echo "$repo: misses.md:$n repeats $id (first at line ${rows[$id]})"; fail=1
+        continue
+      fi
+      rows[$id]=$n
+    done <"$ledger"
+  fi
+  local -a ids=()
+  if (($#)); then
+    ids=("$@")
+  else
+    for id in "${!rows[@]}"; do ids+=("$id"); done
+    for f in "$dir"/misses/*.md; do
+      [[ -f $f ]] || continue
+      id=$(basename "$f" .md)
+      [[ -n ${rows[$id]-} ]] || ids+=("$id")
+    done
+    ((${#ids[@]})) && mapfile -t ids < <(printf '%s\n' "${ids[@]}" | sort)
+  fi
+  local -A seen=()
+  for id in "${ids[@]}"; do
+    [[ -n ${seen[$id]-} ]] && continue
+    seen[$id]=1
+    if [[ -z ${rows[$id]-} ]]; then
+      echo "$repo: $id has no row in misses.md"; fail=1
+    elif [[ ! -f $dir/misses/$id.md && ! -f $dir/evals/$id.md ]]; then
+      echo "$repo: misses.md:${rows[$id]} ($id) has no misses/$id.md and no evals/$id.md"; fail=1
+    fi
+    if [[ -f $dir/misses/$id.md && ! -f $dir/evals/$id.md ]]; then
+      echo "$repo: $id has no evals/$id.md"; fail=1
+    fi
+  done
+  return $fail
+}
+
+(($#)) || usage
+case $1 in
+  -h|--help) usage ;;
+  --all)
+    fail=0
+    shopt -s nullglob
+    for d in "$cfg"/*/; do
+      d=${d%/}
+      [[ -f $d/misses.md || -d $d/misses ]] || continue
+      check_repo "$(basename "$d")" || fail=1
+    done
+    exit $fail
+    ;;
+  -*) usage ;;
+  *) shopt -s nullglob; check_repo "$@" ;;
+esac
