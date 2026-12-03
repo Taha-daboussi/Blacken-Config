@@ -116,7 +116,7 @@ keep() {
     { print }'
 }
 
-dirty=$(git status --porcelain | cut -c4- | keep 1)
+dirty=$(git status --porcelain --untracked-files=all | cut -c4- | keep 1)
 [[ -z $dirty ]] || die "commit these files first, the scan reads only commits: $(tr '\n' ' ' <<<"$dirty")"
 
 git diff -U0 --no-color "$base_sha...HEAD" >"$tmp/diff" || die "git diff $base...HEAD failed"
