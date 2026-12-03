@@ -47,7 +47,7 @@ The order is fixed: **analyse -> reproduce -> draft -> prove -> no regressions -
    - No: `dispatch-draft drop <id>`.
    - `apply` refuses when the live config has changes that are not committed in the files of the draft, or when the merge fails. The draft branch stays. Show the user the files, and run `apply` again after the user commits them. Never `drop` an approved draft.
    - Record each eval result in the case: `dispatch-eval <repo> --record <id> before|after|regression caught|missed "<note>"`.
-9. **Ledger and clean up.** Add one line to `<cfg>/misses.md` for each miss (below), also on a no and on `already caught`. Commit the learn files in the config repo (`git -C <config root> add <repo>/misses.md <repo>/misses <repo>/evals && git -C <config root> commit -m "retro <id>"`). Remove every eval worktree of this retro: `dispatch-eval <repo> --cleanup --all`, and `dispatch-eval --all-repos --cleanup` after an `--all-repos` run. Do this also on the `already caught` path.
+9. **Ledger and clean up.** Add one line to `<cfg>/misses.md` for each miss (below), also on a no and on `already caught`. Run `dispatch-ledger-check <repo> <id>...` with the ids of this retro; it must exit 0 (a row for each id, and `evals/<id>.md` for each miss file). Commit the learn files in the config repo (`git -C <config root> add <repo>/misses.md <repo>/misses <repo>/evals && git -C <config root> commit -m "retro <id>"`). Remove every eval worktree of this retro: `dispatch-eval <repo> --cleanup --all`, and `dispatch-eval --all-repos --cleanup` after an `--all-repos` run. Do this also on the `already caught` path.
 
 ## Retro agent (sub-agent `dispatch-retro`)
 
@@ -100,13 +100,13 @@ Run the cases of a step after each change to that step, also outside the learn l
 
 ## The ledger and the retro summary
 
-`<cfg>/misses.md`, one line for each miss, newest last:
+`<cfg>/misses.md`, one line for each miss, newest last. Only add lines and change the answer field; never rewrite the file from another copy. The config repo merges it with `merge=union` (`.gitattributes`), so the lines of two machines both stay:
 
 ```
-2026-01-15 | PR #12 | code | finder A | input missing | internal/orders | every repo | 2 pipeline: callers of main-changed helpers | before missed, after 2/2, old 4/4 | yes
+2026-01-15-pr12-1 | PR #12 | code | finder A | input missing | internal/orders | every repo | 2 pipeline: callers of main-changed helpers | before missed, after 2/2, old 4/4 | yes
 ```
 
-The fields are: the date, the PR or key, the kind, the step, the cause, the area, the scope, the mitigation kind and change, the proof, and the user's answer (`yes`, `no`, `already caught`). For a skill draft, `yes` is written `yes (not live: <branch>)`; the pane of the next retro of that repo changes it to `yes` when `dispatch-draft pending` no longer lists it. The `dispatch --type retro` summary also runs `dispatch-draft pending` and lists each result first.
+The fields are: the retro id (it starts with the date; `dispatch-ledger-check` matches the row to `misses/<id>.md` and `evals/<id>.md` by it), the PR or key, the kind, the step, the cause, the area, the scope, the mitigation kind and change, the proof, and the user's answer (`yes`, `no`, `already caught`). For a skill draft, `yes` is written `yes (not live: <branch>)`; the pane of the next retro of that repo changes it to `yes` when `dispatch-draft pending` no longer lists it. The `dispatch --type retro` summary also runs `dispatch-draft pending` and lists each result first.
 
 At intake, the pane reads the lines whose area matches the paths of the task (`rg -n '<path>' <cfg>/misses.md`) and the last 5 lines.
 

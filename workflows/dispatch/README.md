@@ -60,6 +60,7 @@ The "Models" section of the `BLACKFILE` of a project can override these values. 
   - `dispatch-rule-scan`: checks the added lines of the branch against the "Rule scan" lines of `build.md` (step 5, no model)
   - `dispatch-guard-role`: the hook of each sub-agent: no push, no GitHub, Linear or chat write; read-only roles cannot change the worktree
   - `dispatch-wt-check`: proves that a read-only sub-agent left the worktree as it was
+  - `dispatch-ledger-check`: checks the retro log `misses.md` of a repo against its `misses/` and `evals/` files (a row for each miss, an id in each row, an eval case for each miss); the `dispatch-context` hook runs it at the start of each session, and retro step 9 runs it for its ids
   - `dispatch-ui-diff`: compares the expected screen with the DOM text of a shot, plus a pixel diff
   - `dispatch-knowledge`: prints the local path of the business library that the BLACKFILE `Knowledge:` line names; clones it to `~/knowledge/<repo>` when missing, pulls it when present, and checks its entry files (`INDEX.md`, `AGENTS.md`, `HOW-TO-UPDATE.md`)
 - `dispatch-visual`: makes the plan and done pack of a task from `visual.json`: the card and the appendix (images), the "where we change" image of a UI change, and the 6-part video with voice (`templates/visual.md`, `references/visuals.md`). Needs chromium or google-chrome, ffmpeg, and uv for the piper-tts voice. `claude-tg -f` sends the files.
@@ -104,7 +105,7 @@ The skill is generic. The facts of one repo (branch names, the gate, the tests, 
 
 `<repo>` is the folder name of the main checkout. `dispatch --type init` writes a draft from the repo and asks you only the gaps. Never put these files in this repo.
 
-To share them between machines, make `~/.config/dispatch` a clone of a private repo. `dispatch-config-sync` commits the local changes, rebases on `origin` (or merges `origin` when the local commits hold a merge), and pushes; on a conflict or a possible secret it stops, changes nothing on the remote, and writes `~/.local/state/dispatch/sync-error-config`. The `dispatch-context` hook shows that error at the start of each session. Machine paths in the files are `<main>` (the main checkout, which the hook prints) and `<main>/../<folder>`. The real main checkout path of each machine goes in `<repo>/local.md`, which `.gitignore` keeps out of the repo.
+To share them between machines, make `~/.config/dispatch` a clone of a private repo. `dispatch-config-sync` commits the local changes, rebases on `origin` (or merges `origin` when the local commits hold a merge), and pushes; on a conflict or a possible secret it stops, changes nothing on the remote, and writes `~/.local/state/dispatch/sync-error-config`. The `dispatch-context` hook shows that error at the start of each session. Machine paths in the files are `<main>` (the main checkout, which the hook prints) and `<main>/../<folder>`. The real main checkout path of each machine goes in `<repo>/local.md`, which `.gitignore` keeps out of the repo. Its `.gitattributes` has `*/misses.md merge=union`, so a merge keeps the retro log rows of both machines.
 
 ## Install
 
