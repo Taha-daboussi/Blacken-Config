@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+block() { echo "dispatch-guard-comments: $*" >&2; exit 2; }
+
+input=$(cat)
+tool=$(jq -r '.tool_name // empty' <<<"$input" 2>/dev/null) || block "cannot read the hook input as JSON; edit blocked"
+path=$(jq -r '.tool_input.file_path // empty' <<<"$input") || block "cannot read the file path; edit blocked"
+[[ -n $path ]] || exit 0
+
+case $tool in
+  Edit)
+    old=$(jq -r '.tool_input.old_string // empty' <<<"$input")
+    new=$(jq -r '.tool_input.new_string // empty' <<<"$input")
+    ;;
+  MultiEdit)
+    old=$(jq -r '[.tool_input.edits[]?.old_string // empty] | join("\n")' <<<"$input")
+    new=$(jq -r '[.tool_input.edits[]?.new_string // empty] | join("\n")' <<<"$input")
+    ;;
+  Write)
+    old=
+    [[ -f $path ]] && old=$(cat -- "$path")
+    new=$(jq -r '.tool_input.content // empty' <<<"$input")
+    ;;
+  *) exit 0 ;;
+esac
+
+name=$(basename -- "$path")
+case ${name,,} in
+  *.js|*.jsx|*.mjs|*.cjs|*.ts|*.tsx|*.mts|*.cts|*.go|*.java|*.kt|*.kts|*.swift|*.c|*.h|*.cc|*.cpp|*.hpp|*.cs|*.rs|*.scala|*.dart|*.php|*.css|*.scss|*.less)
+    re='^(//|/\*|\*([[:space:]]|/|$))' ;;
+  *.vue|*.svelte|*.astro)
+    re='^(//|/\*|\*([[:space:]]|/|$)|<!--)' ;;
+  *.html|*.htm)
+    re='^<!--' ;;
+  *.py|*.sh|*.bash|*.zsh|*.rb|*.pl)
+    re='^#' ;;
+  *.sql|*.lua)
+    re='^(--|/\*)' ;;
+  *.*) exit 0 ;;
+  *)
+    if [[ -f $path ]]; then first=$(head -n 1 -- "$path"); else first=$(head -n 1 <<<"$new"); fi
+    [[ $first =~ ^#!.*(sh|bash|zsh|python|python3|ruby|perl)([[:space:]]|$) ]] || exit 0
+    re='^#'
+    ;;
+esac
+
+allow='^#!|^//(go:|nolint|export |line |\+build)|^///[[:space:]]*<reference|eslint-(disable|enable)|oxlint-(disable|enable)|biome-ignore|@ts-(expect-error|ignore|nocheck|check)|prettier-ignore|(istanbul|c8|v8) ignore|@(vitest|jest)-environment|webpackChunkName|[#@]__PURE__|type:[[:space:]]*ignore|noqa|pylint:[[:space:]]*disable|pyright:[[:space:]]*ignore|mypy:|fmt:[[:space:]]*(off|on|skip)|pragma|shellcheck[[:space:]]|-\*-[[:space:]]*coding|frozen_string_literal|rubocop:|swiftlint:|NOLINT|SPDX-License-Identifier'
+
+hits=$(RE=$re ALLOW=$allow awk '
+  { line = $0; sub(/^[[:space:]]+/, "", line); sub(/[[:space:]]+$/, "", line) }
+  FILENAME == ARGV[1] { seen[line] = 1; next }
+  line == "" || (line in seen) { next }
+  line !~ ENVIRON["RE"] { next }
+  line ~ ENVIRON["ALLOW"] { next }
+  { print "  " substr(line, 1, 120); if (++n == 5) exit }' <(printf '%s\n' "$old") <(printf '%s\n' "$new"))
+
+[[ -z $hits ]] && exit 0
+block "no code comments. This edit of $name adds a comment line:
+$hits
+Write the code again with no comment. Do not rewrite an old comment. You may only delete a comment that your change makes wrong. When the line is not a comment (text in a string or a heredoc), stop and return the line to the pane."
