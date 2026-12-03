@@ -79,6 +79,7 @@ When a section is missing or says `none`:
 | Boards (`issues.md`) | skip each board step |
 | Gate (`build.md`) | no gate: write "no gate" in `report.md`; the review and the e2e still run |
 | Rule scan (`build.md`) | no rule scan: write "no rule scan" in `report.md` |
+| Reuse scan (`build.md`) | no reuse scan: `dispatch-reuse-scan` checks nothing |
 | Tests (`build.md`) | no scoped tests and no CI trigger: write "no tests" in `report.md` and in the PR body |
 | File rules (`build.md`) | test edits and Markdown edits: ask first |
 | Models (`build.md`) | the defaults of the table above |
