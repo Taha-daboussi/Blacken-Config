@@ -199,6 +199,11 @@ class IssueMenu {
         .child(this.heading(t, "Status"))
         .children(states.map((s) => this.row(t, `st-${s.id}`, stateIcon(s.type), s.color, s.name, s.id === issue.state.id,
           (cx) => s.id !== issue.state.id && this.update({ stateId: s.id }, s.name, cx))))
+        .when(p.only !== "status", (el) => this.moreRows(el, t, p, issue)));
+  }
+
+  moreRows(el, t, p, issue) {
+    return el
         .child(this.heading(t, "Priority"))
         .children(PRIORITIES.map(([n, name]) => this.row(t, `pr-${n}`, priorityIcon(n), n === 1 ? "#f2994a" : null, name, n === issue.priority,
           (cx) => n !== issue.priority && this.update({ priority: n }, name, cx))))
@@ -209,7 +214,7 @@ class IssueMenu {
           const look = prLook(t, pr);
           return this.row(t, `pr-open-${pr.number}`, look.icon, look.color, `Open PR #${pr.number} (${look.label})`, false, (cx) => { closeOverlay(p.overlay); cx.open_url(pr.url); });
         }))
-        .child(this.row(t, "copy", "mods/workspace-chrome/file-text.svg", null, "Copy link", false, (cx) => { cx.write_to_clipboard(issue.url); closeOverlay(p.overlay); })));
+        .child(this.row(t, "copy", "mods/workspace-chrome/file-text.svg", null, "Copy link", false, (cx) => { cx.write_to_clipboard(issue.url); closeOverlay(p.overlay); }));
   }
 }
 
@@ -317,6 +322,11 @@ export default class Linear extends View {
     return spaceWorkspace(space) ?? WORKSPACES[0].id;
   }
 
+  openStatusMenu(ws, issue) {
+    const states = this.data[ws]?.teams?.[issue.team.id] ?? [];
+    openOverlay({ mod: "linear", kind: "popup", width: 240, height: Math.min(520, 76 + states.length * 28), props: { ws, issue, states, only: "status" } });
+  }
+
   openMenu(ws, issue) {
     const states = this.data[ws]?.teams?.[issue.team.id] ?? [];
     openOverlay({ mod: "linear", kind: "popup", width: 260, height: Math.min(680, 214 + (states.length + PRIORITIES.length + linkedPrs(issue).length) * 28), props: { ws, issue, states } });
@@ -365,6 +375,10 @@ export default class Linear extends View {
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.openMenu(ws, issue); })
       .child(h_flex().id(`pr-${issue.id}`).flex_none().tooltip(PRIORITIES.find(([n]) => n === issue.priority)?.[1] ?? "")
         .child(svg(priorityIcon(issue.priority)).size(13).text_color(issue.priority === 1 ? "#f2994a" : t.muted)))
+      .child(h_flex().id(`st-${issue.id}`).size(20).flex_none().items_center().justify_center().rounded(5)
+        .hover((s) => s.bg(t.selected)).tooltip(`Status: ${issue.state.name} · click to change`)
+        .on_click((_e, cx) => { cx.stop_propagation(); this.openStatusMenu(ws, issue); })
+        .child(svg(stateIcon(issue.state.type)).size(13).text_color(issue.state.color ?? t.muted)))
       .child(div().flex_none().w(62).truncate().text_size(11.5).text_color(t.dim).child(issue.identifier))
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(issue.title))
       .children(prs.slice(0, 2).map((pr) => this.prChip(t, issue, pr)))
