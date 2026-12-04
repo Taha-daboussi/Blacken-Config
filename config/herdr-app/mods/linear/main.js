@@ -55,11 +55,11 @@ const STEPS_MS = 3000;
 
 const PR_STATUS = {
   draft: { icon: "open", color: (t) => t.dim, label: "Draft" },
-  open: { icon: "open", color: (t) => t.working, label: "Open" },
-  inReview: { icon: "open", color: (t) => t.working, label: "In review" },
-  approved: { icon: "open", color: (t) => t.done, label: "Approved" },
+  open: { icon: "open", color: () => "#3fb950", label: "Open" },
+  inReview: { icon: "open", color: () => "#3fb950", label: "In review" },
+  approved: { icon: "open", color: () => "#3fb950", label: "Approved" },
   merged: { icon: "merged", color: () => "#a371f7", label: "Merged" },
-  closed: { icon: "closed", color: (t) => t.blocked, label: "Closed" },
+  closed: { icon: "closed", color: () => "#f85149", label: "Closed" },
 };
 
 function linkedPrs(issue) {
@@ -85,12 +85,13 @@ function issueKeys(strings) {
 
 function agentsByIssue() {
   const terms = new Map(terminals().map((t) => [t.address, t]));
+  const machineOf = new Map(spaces().map((s) => [s.id, s.machine]));
   const byKey = new Map();
   for (const a of agents()) {
     const t = terms.get(a.address);
     const labels = t?.labels ?? {};
     const live = /^(\d{1,2})\/\d+\s+(.*)$/.exec(labels["dispatch.step"] ?? "");
-    const entry = { ...a, step: live ? { n: Number(live[1]), label: live[2], waiting: labels["dispatch.wait"] === "1" } : null };
+    const entry = { ...a, machine: machineOf.get(a.space) ?? null, step: live ? { n: Number(live[1]), label: live[2], waiting: labels["dispatch.wait"] === "1" } : null };
     for (const k of issueKeys([a.title, t?.name, t?.cwd, labels["herdr.summary"]])) {
       if (!byKey.has(k)) byKey.set(k, []);
       byKey.get(k).push(entry);
@@ -204,6 +205,10 @@ class IssueMenu {
         .child(div().mx(7).my(4).h(1).flex_none().bg(t.border))
         .child(this.row(t, "dispatch", "mods/linear/bot.svg", null, "Dispatch task", false, () => { setShared("linear.dispatch", { issue, at: Date.now() }); closeOverlay(p.overlay); }))
         .child(this.row(t, "open", "mods/linear/linear.svg", null, "Open in Linear", false, (cx) => { closeOverlay(p.overlay); cx.open_url(issue.url); }))
+        .children(linkedPrs(issue).map((pr) => {
+          const look = prLook(t, pr);
+          return this.row(t, `pr-open-${pr.number}`, look.icon, look.color, `Open PR #${pr.number} (${look.label})`, false, (cx) => { closeOverlay(p.overlay); cx.open_url(pr.url); });
+        }))
         .child(this.row(t, "copy", "mods/workspace-chrome/file-text.svg", null, "Copy link", false, (cx) => { cx.write_to_clipboard(issue.url); closeOverlay(p.overlay); })));
   }
 }
@@ -255,7 +260,8 @@ export default class Linear extends View {
     if (busy.length === 0 && !step) return null;
     const open = busy.length > 0;
     const color = !open ? t.dim : step?.waiting ? t.blocked : busy.some((a) => a.status === "working") ? t.working : t.muted;
-    const where = busy.map((a) => `${a.space_name} / ${a.tab_name}: ${a.title}`);
+    const where = busy.map((a) => `${a.machine ?? "This computer"} · ${a.space_name} / ${a.tab_name}: ${a.title}`);
+    const machines = [...new Set(busy.map((a) => a.machine ?? "local"))];
     const stepLine = !step ? null
       : open ? `Step ${step.n}/10 ${step.label}${step.waiting ? " · waits for you" : ""}`
       : `Stopped at step ${step.n}/10 ${step.label}${step.waiting ? " (was waiting for you)" : ""} · pane closed · ${ago(saved?.since)}`;
@@ -264,7 +270,8 @@ export default class Linear extends View {
       .tooltip([stepLine, waitMsg, ...where].filter(Boolean).join("\n"))
       .when(open, (el) => el.on_click((_e, cx) => { cx.stop_propagation(); run("pane.focus", { pane: busy[0].pane }); }))
       .child(svg("mods/linear/bot.svg").size(14).text_color(color))
-      .when(Boolean(step), (el) => el.child(div().text_size(11).font_semibold().text_color(color).child(`${step.n}${step.waiting ? "⏳" : ""}`)));
+      .when(Boolean(step), (el) => el.child(div().text_size(11).font_semibold().text_color(color).child(`${step.n}${step.waiting ? "⏳" : ""}`)))
+      .when(open, (el) => el.child(div().ml(2).max_w(110).truncate().text_size(11).text_color(t.dim).child(machines.join(", "))));
   }
 
   refreshAll(cx) {
@@ -312,7 +319,7 @@ export default class Linear extends View {
 
   openMenu(ws, issue) {
     const states = this.data[ws]?.teams?.[issue.team.id] ?? [];
-    openOverlay({ mod: "linear", kind: "popup", width: 260, height: Math.min(680, 214 + (states.length + PRIORITIES.length) * 28), props: { ws, issue, states } });
+    openOverlay({ mod: "linear", kind: "popup", width: 260, height: Math.min(680, 214 + (states.length + PRIORITIES.length + linkedPrs(issue).length) * 28), props: { ws, issue, states } });
   }
 
   header(t, ws, d) {
@@ -424,6 +431,6 @@ export default class Linear extends View {
       .child(this.tabs(t, ws))
       .child(this.body(t, ws, d))
       .child(h_flex().h(26).flex_none().px(14).items_center().border_t(1).border_color(t.border).text_size(11).text_color(t.dim)
-        .child("Click: open · Right-click or ⌄: status, priority, dispatch"));
+        .child("Click: open · #PR: open PR · Right-click or ⌄: status, priority, dispatch"));
   }
 }
