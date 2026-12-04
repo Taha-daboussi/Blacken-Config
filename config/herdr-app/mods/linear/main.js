@@ -13,7 +13,8 @@ const REFRESH_MS = 60000;
 
 const ISSUES_QUERY = `query {
   viewer { assignedIssues(first: 100, orderBy: updatedAt, filter: { state: { type: { nin: ["completed", "canceled"] } } }) {
-    nodes { id identifier title url priority state { id name type position color } team { id key } }
+    nodes { id identifier title url priority state { id name type position color } team { id key }
+      attachments(filter: { sourceType: { eq: "github" } }) { nodes { url metadata } } }
   } }
   teams(first: 50) { nodes { id key states { nodes { id name type position color } } } }
 }`;
@@ -51,6 +52,27 @@ function priorityIcon(p) {
 }
 
 const STEPS_MS = 3000;
+
+const PR_STATUS = {
+  draft: { icon: "open", color: (t) => t.dim, label: "Draft" },
+  open: { icon: "open", color: (t) => t.working, label: "Open" },
+  inReview: { icon: "open", color: (t) => t.working, label: "In review" },
+  approved: { icon: "open", color: (t) => t.done, label: "Approved" },
+  merged: { icon: "merged", color: () => "#a371f7", label: "Merged" },
+  closed: { icon: "closed", color: (t) => t.blocked, label: "Closed" },
+};
+
+function linkedPrs(issue) {
+  return (issue.attachments?.nodes ?? [])
+    .filter((a) => Number.isInteger(a.metadata?.number) && /\/pull\/\d+$/.test(a.url))
+    .map((a) => ({ url: a.url, number: a.metadata.number, repo: a.metadata.repoName, title: a.metadata.title, status: a.metadata.draft ? "draft" : a.metadata.status }))
+    .sort((a, b) => b.number - a.number);
+}
+
+function prLook(t, pr) {
+  const s = PR_STATUS[pr.status] ?? { icon: "open", color: (t) => t.muted, label: pr.status ?? "Unknown" };
+  return { icon: `mods/linear/pr-${s.icon}.svg`, color: s.color(t), label: s.label };
+}
 
 function issueKeys(strings) {
   const keys = new Set();
@@ -329,6 +351,7 @@ export default class Linear extends View {
   issueRow(t, ws, issue, byIssue) {
     const busy = byIssue.get(issue.identifier.toUpperCase()) ?? [];
     const badge = this.stepBadge(t, issue, busy);
+    const prs = linkedPrs(issue);
     return h_flex().id(`is-${issue.id}`).h(30).px(8).gap(8).flex_none().items_center().rounded(7).cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => cx.open_url(issue.url))
@@ -337,11 +360,23 @@ export default class Linear extends View {
         .child(svg(priorityIcon(issue.priority)).size(13).text_color(issue.priority === 1 ? "#f2994a" : t.muted)))
       .child(div().flex_none().w(62).truncate().text_size(11.5).text_color(t.dim).child(issue.identifier))
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(issue.title))
+      .children(prs.slice(0, 2).map((pr) => this.prChip(t, issue, pr)))
+      .when(prs.length > 2, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`+${prs.length - 2}`)))
       .when(Boolean(badge), (el) => el.child(badge))
       .child(h_flex().id(`act-${issue.id}`).size(22).flex_none().items_center().justify_center().rounded(6)
         .text_color(t.dim).hover((s) => s.bg(t.selected).text_color(t.foreground)).tooltip("Status, priority, dispatch")
         .on_click((_e, cx) => { cx.stop_propagation(); this.openMenu(ws, issue); })
         .child(svg("mods/workspace-chrome/chevron-down.svg").size(13)));
+  }
+
+  prChip(t, issue, pr) {
+    const look = prLook(t, pr);
+    return h_flex().id(`prl-${issue.id}-${pr.number}`).h(20).px(5).gap(3).flex_none().items_center().rounded(5)
+      .text_color(look.color).hover((s) => s.bg(t.selected))
+      .tooltip(`${look.label} · ${pr.repo ? `${pr.repo} ` : ""}#${pr.number}\n${pr.title ?? ""}\nClick: open the PR`)
+      .on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(pr.url); })
+      .child(svg(look.icon).size(13))
+      .child(div().text_size(11).font_semibold().child(`#${pr.number}`));
   }
 
   groups(t, ws, d) {
