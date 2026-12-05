@@ -20,6 +20,10 @@ rsync -a "$repo/config/herdr-app/" "$app/"
 mkdir -p "$HOME/.claude/hooks"
 backup "$HOME/.claude/hooks/session-namer.sh"
 cp "$repo/claude/hooks/session-namer.sh" "$HOME/.claude/hooks/"
+for f in statusline-command.sh session-summary.sh session-pr.sh; do
+  backup "$HOME/.claude/$f"
+  cp "$repo/claude/$f" "$HOME/.claude/"
+done
 for s in be-delusional be-ambitious; do
   backup "$HOME/.claude/skills/$s"
   mkdir -p "$HOME/.claude/skills/$s"

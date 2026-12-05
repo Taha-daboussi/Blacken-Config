@@ -24,6 +24,10 @@ tools/        the repo scripts and the sync units (systemd, Windows)
     - `agents-drag`, `pane-drag`, `tabs-drop`: drag an agent onto a tab to move it there
     - `herdr-md`, `linear`, `over9k-usage`, `revive`, `space-switcher`, `tmux-prefix`
 - `claude/hooks/session-namer.sh` goes to `~/.claude/hooks`. It names each Claude Code session, for example `DAW-16 E2E test copytrade limit entry`. Herdr shows these names in the agents list.
+- `claude/statusline-command.sh`, `claude/session-summary.sh` and `claude/session-pr.sh` go to `~/.claude`. They make the Claude Code status line under each pane: the folder, the branch, the PR of the pane, and a line `↳ PR #339 · DAWN-295 · <task summary>`.
+  - `session-pr.sh` finds the PR of the pane. A pane in its own worktree shows the PR of its branch. Other panes show the PR linked to their issue key (branch or title). When an issue has more than one PR, the pane shows the PR that its `gh pr` commands and PR links use most. A pane with no issue key uses only that count.
+  - `session-summary.sh` asks Haiku for one line (max 64 characters) about the task of the pane and its state, not about the latest step.
+  - Both write to `~/.cache/claude-session-namer/`. The Herdr agents list shows the same summary.
 - `claude/skills/be-delusional` and `claude/skills/be-ambitious` go to `~/.claude/skills`. They come from [DannyMac180/skills](https://github.com/DannyMac180/skills) (MIT). My change: each one loads only when I type its name.
 - `workflows/dispatch/`: one dispatcher session sends each task to one Claude pane in the right herdr tab, with its own git worktree; the pane runs the whole pipeline with role sub-agents. The private project files stay in `~/.config/dispatch/<repo>/BLACKFILE.md`, not here. See its README.
 - `slack-gw` and `discord-gw` moved to their own repos: [slack-gw](https://github.com/Taha-daboussi/slack-gw) (watch Slack over one websocket and reply in threads) and [discord-gw](https://github.com/Taha-daboussi/discord-gw) (read-only Discord listener). Clone each to `~/<tool>` and run its `install.sh`.
@@ -128,6 +132,7 @@ A machine that is logged in to another GitHub account cannot see the private rep
 3. Run `tools/install.sh`. It makes a `.bak.<time>` copy of each settings file first.
 4. Install the plugins in `config/herdr/plugins.txt`.
 5. Add the session namer to `~/.claude/settings.json` as a `UserPromptSubmit` hook: `bash "$HOME/.claude/hooks/session-namer.sh"`.
+   Set the status line in the same file: `"statusLine": {"type": "command", "command": "bash \"$HOME/.claude/statusline-command.sh\"", "refreshInterval": 5}`. Add the over9k-usage script path as a second argument if that mod is installed.
 6. Optional: run `workflows/dispatch/install.sh`.
 7. Turn on the sync for this machine ("Sync between machines").
 8. Restart `herdr-app`.
