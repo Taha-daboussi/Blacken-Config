@@ -54,7 +54,8 @@ clean_name() {
 
 find_issue() {
   local found branch
-  found=$(printf '%s' "$1" | grep -oiP '(?<![\w/.-])[a-z]{2,6}-[0-9]{2,}\b' | head -1)
+  found=$(printf '%s' "$1" | grep -oiP 'linear\.app/[\w-]+/issue/\K[a-z]{2,6}-[0-9]+' | head -1)
+  [ -z "$found" ] && found=$(printf '%s' "$1" | grep -oiP '(?<![\w/.-])[a-z]{2,6}-[0-9]{2,}\b' | head -1)
   [ -z "$found" ] && [ -n "${2:-}" ] && found=$(printf '%s' "$2" | grep -oiP '(?<![\w/.-])[a-z]{2,6}-[0-9]{2,}\b' | head -1)
   if [ -z "$found" ]; then
     branch=$(git -C "$cwd" --no-optional-locks symbolic-ref --quiet --short HEAD 2>/dev/null)
