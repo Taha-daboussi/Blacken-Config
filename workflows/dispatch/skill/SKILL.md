@@ -20,7 +20,7 @@ Each bug, feature, review, or feedback task runs in one pane, from intake to don
 ```
 1 intake -> 2 plan + grill (size rules) -> 3 expected (before code) -> 4 build -> 5 simplify, gate, tests
 -> 6 review (merge main, finders A-D, team tool) -> 7 e2e (backend, UI) -> 8 draft PR + CI tests
--> 9 manual test (UI changes only) -> 10 ready, done, learn, close
+-> 9 manual test (UI changes only) -> 10 ready, merge, done, learn, close
 ```
 
 ## BLACKFILE.md (the project file)

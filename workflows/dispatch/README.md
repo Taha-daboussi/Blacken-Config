@@ -6,7 +6,7 @@ A Claude Code workflow for herdr (or tmux). One dispatcher session takes each ta
 1 intake -> 2 plan + probes + grill (only for big tasks) -> 3 expected result (written before the code)
 -> 4 build -> 5 simplify, gate, scoped tests -> 6 review (merge main, finders A-D, the team review tool)
 -> 7 e2e (backend run, or UI runner + text diff + fresh judge) -> 8 draft PR + CI tests
--> 9 manual test (UI changes only) -> 10 ready, done, learn from misses, close
+-> 9 manual test (UI changes only) -> 10 ready, merge, done, learn from misses, close
 ```
 
 The Claude status line shows the step of each pane (`⚙ dispatch 6/10 review`), and `⏳` with one ping (`claude-tg`, when installed) when the pane waits for you.
@@ -29,7 +29,7 @@ The pane itself runs plain `claude`, so it uses the default model and effort of 
 | 4 | Build (logic part of a bug with no plan, or of a money path) | `dispatch-builder` with `model: opus` | Opus | high |
 | 5 | Simplify, gate, rule scan | the pane (`/simplify`) | session default | session default |
 | 6 | Review finders A-D, final check | `dispatch-reviewer` | Opus | high |
-| 6 | Disprove, re-review, main-changes list | `dispatch-reviewer` with `model: sonnet` | Sonnet (Opus for a money path) | high |
+| 6 | Run check, re-review, main-changes list | `dispatch-reviewer` with `model: sonnet` | Sonnet (Opus for a money path) | high |
 | 6 | Fixes | `dispatch-builder` | the model of the build of that part | high |
 | 7 | Backend e2e | `dispatch-e2e-backend` | Sonnet | medium |
 | 7 | UI e2e runner (desktop and phone) | `dispatch-e2e-ui` | Sonnet | medium |
