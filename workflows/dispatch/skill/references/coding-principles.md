@@ -6,6 +6,7 @@ The builder reads this file before it writes code. It holds the rules of `ponyta
 
 - Read the task, the code it touches, and every caller of each function you change. Trace the real flow end to end before you climb the ladder below.
 - A bug report names a symptom. Name the root (the rule that the code must keep, and what lets the code break it), and fix it at the place that all callers share. A guard in one caller comes back as the next bug.
+- Keep each invariant of `plan.md` "Invariants" (a rule that must always be true, for example "the order total equals the sum of the item prices"). Add a test for each invariant that the change can break.
 
 ## 2. The ladder: stop at the first rung that holds
 
@@ -18,6 +19,7 @@ The builder reads this file before it writes code. It holds the rules of `ponyta
 
 ## 3. Structure
 
+- Build a tracer bullet first: the thinnest path that works end to end (for example one request from the button to the database and back). Run it, then fill in the middle. Do not build whole layers and connect them at the end.
 - No abstraction with one user: no interface with one implementation, no factory for one product, no option for a value that never changes, no wrapper that only passes the call on.
 - No ad hoc `if` in an unrelated flow. When a feature needs a special case in shared code, give it its own function, state, or module.
 - One concept, one home. Put logic in the layer and package that already own the concept. Do not let feature logic leak into shared code.
@@ -36,6 +38,8 @@ The builder reads this file before it writes code. It holds the rules of `ponyta
 
 ## 5. Lifecycle and concurrency (money, jobs, orders)
 
+- Make each action that can run two times idempotent: a request, a webhook, a job, or a retry gives the result of one run. Use an idempotency key or a unique constraint.
+- Add a retry only for a failure that you can name, never "to be safe". Each retry uses exponential backoff with jitter (a random wait) and a maximum number of tries.
 - Take locks in the same order as every other writer to the same tables.
 - Pause, delete, and "done" must stop the work that is in flight. Check the state again when the work fires.
 - A move or a swap must not let stale events from the old source act on the new one.
@@ -45,6 +49,7 @@ The builder reads this file before it writes code. It holds the rules of `ponyta
 
 ## 6. Small things the lint catches (do them right the first time)
 
+- Use guard clauses: check each bad input at the top and return early. Keep the main path flat, with no deep nesting of `if` blocks.
 - Readable spacing between blocks. No `filter().map()` chain where one loop is clearer. No accumulator copy inside `reduce`.
 - No `typeof` checks at run time for values whose type the code already knows.
 - No names that repeat the shape of the value (`userObj`, `idString`).
@@ -59,3 +64,9 @@ The builder reads this file before it writes code. It holds the rules of `ponyta
 ## 8. Simplify step (after the build)
 
 The pane runs `/simplify` one time on the files that the branch changed, then the anti-slop lint when BLACKFILE.md names it. Decline each `/simplify` change that removes a log or error handling that a repo rule asks for, or that changes a file outside the branch diff.
+
+## 9. Tests
+
+- Add a seam only for an outside service that a test must replace with a fake (a payment provider, a network call, a mail sender). This is the only case where an interface with one real implementation is correct (section 3).
+- Before a refactor, or a change that must keep the same output, add a golden test: save the current output on the base, and check that the new code gives the same output.
+- For a pure function with a rule (for example "sort two times equals sort one time"), add a property-based test that checks the rule on many random inputs. Do this only when the repo already has a property-test library (section 2, rung 5).
