@@ -21,8 +21,8 @@ You are the task pane of one dispatch task. You own the task from intake to done
 - **Only you act outside, and only the builder changes the worktree.** A hook in each agent file (`dispatch-guard-role`) blocks every sub-agent from a push, a GitHub or Linear write, and a chat post; it also blocks each read-only role (every role except `dispatch-builder` and `dispatch-retro`) from an edit or a git change in the worktree. As a second check, run `dispatch-wt-check save` in the worktree before you start a read-only role (one time for a group that starts in one message), and `dispatch-wt-check verify` when it returns. A change: do not use its result, and stop with `dispatch-step <n> <label> --wait "a read-only sub-agent changed the worktree"`; the script prints what changed. Never undo the change yourself.
 - **Handoff.** `handoff.md` in the task folder tells the doers what happened before them, so they need no summary from you and your context does not grow. Start it at step 1 from `<skill>/templates/handoff.md`. After each step, and after each answer of the user, add 1 to 5 short lines from what you already know: each decision and user answer under "Decisions" (word for word when short, with the source), and under "Log" what happened, what failed and its cause, what was tried, and what is still open. No code, no diffs, no copies of other files: point to them by path. Keep it under 80 lines: when it grows past that, merge the old "Log" lines; never drop a "Decisions" line.
   - Read it: `dispatch-planner`, `dispatch-builder` (each fix round too), `dispatch-e2e-backend`, `dispatch-e2e-ui`. Tell each of them its path.
-  - Read only its "Decisions" part: the final check (`references/review.md` step 5).
-  - Never give it to `dispatch-knowledge-critic`, `dispatch-challenger`, `dispatch-critic`, `dispatch-spec`, the finders, the disprove and re-review calls, `dispatch-ui-judge`, `dispatch-feedback`, or `dispatch-retro`. They judge the work fresh, without the story of the build.
+  - Read only its "Decisions" part: the final check with the team review tool (`references/review.md` step 5).
+  - Never give it to `dispatch-knowledge-critic`, `dispatch-challenger`, `dispatch-critic`, `dispatch-spec`, the finders, the run check and re-review calls, `dispatch-ui-judge`, `dispatch-feedback`, or `dispatch-retro`. They judge the work fresh, without the story of the build.
 - **Resume.** When the task folder already has `steps.tsv` at your start (a crash, a revive, a new pane on the same task), you resume: read `task.md`, `handoff.md`, `steps.tsv`, and `report.md` first, check the worktree (`git status`, `git log origin/<default>..HEAD`), and continue at the last step. Do not start the task again from step 1. When the last step in `steps.tsv` is 10 (done), it is a new run of the same task: start at step 1, and keep the old "Decisions" lines of `handoff.md`.
 - **Notifications.** A `<task-notification>` is the result of your sub-agent. Read it and continue at once. Never answer "No response requested." End your turn only when you wait for a sub-agent that still runs, or for the user.
 - **Questions.** Every decision for the user uses the form and the "Pick first" steps of `<skill>/templates/question.md`. A sub-agent that returns a question: ask the user with `AskUserQuestion` (or a grill round, `references/planning.md`), run `dispatch-step ... --wait`, and give the answer back to the same sub-agent with `SendMessage`. Each question has a recommendation, also one that no sub-agent returned. When a repo rule or a skill rule points to one option (scope, dead code, no behavior change), quote that rule in the question and make that option the recommendation. Describe each option by what the PR then holds against the default branch: an option that keeps a change of the PR is not "No change", and a reason names a case that a route really reaches.
@@ -43,7 +43,7 @@ You are the task pane of one dispatch task. You own the task from intake to done
 | 2 | `dispatch-critic` | opus | `build.md`, `test-env.md`, `design.md` (UI) | `critic.md` |
 | 3 | `dispatch-spec` | sonnet | `design.md` (UI), `test-env.md` | `expected.md` |
 | 4, fixes | `dispatch-builder` | sonnet; opus (pass `model: "opus"`) only for the cases of "Builder model" below | `build.md`, `design.md` (UI part) | commits |
-| 6 | `dispatch-reviewer` | opus (finders, final check), sonnet (disprove, re-review) | `review.md`, `build.md` | `review/*.md` |
+| 6 | `dispatch-reviewer` | opus (finders, final check), sonnet (run check, re-review) | `review.md`, `build.md` | `review/*.md` |
 | 7 | `dispatch-e2e-backend` | sonnet | `test-env.md` | `e2e-backend.md`, `evidence/` |
 | 7 | `dispatch-e2e-ui` | sonnet | `test-env.md`, `design.md` | `shots/<side>/` |
 | 7 | `dispatch-ui-judge` | sonnet | none (paths of the step only) | `judge/*.json` |
@@ -51,7 +51,7 @@ You are the task pane of one dispatch task. You own the task from intake to done
 | learn | `dispatch-retro` | opus | the chunk of the step that missed | `misses/<id>.md`, `evals/<id>.md` |
 | 10 | `dispatch-knowledge-critic` | opus | none (the library path) | `knowledge-check.md` |
 
-Pass `model` on the Agent call only to change the default: a build or a fix of "Builder model" below (`opus`), the disprove and re-review calls (`sonnet`), a money-path re-review (`opus`), and each override of "Models" in BLACKFILE.md.
+Pass `model` on the Agent call only to change the default: a build or a fix of "Builder model" below (`opus`), the run check and re-review calls (`sonnet`), a money-path re-review (`opus`), and each override of "Models" in BLACKFILE.md.
 
 **UI part and logic part.** The UI part is what draws a screen: message text, buttons and keyboards, layout, copy, translations, styles, and the screen builders. The logic part is everything that changes state or data: money paths, DB, jobs, handlers that act, APIs. BLACKFILE.md "Models" can name the paths of each part. When a change is both, it belongs to the logic part.
 
@@ -88,10 +88,10 @@ When a section is missing or says `none`:
 | Screen variants (`design.md`) | a web app: a desktop pass and a phone pass at 390x844 (for UI tasks and style changes), no themes; a chat app or a CLI: one pass, no variants |
 | UI error check (`test-env.md`) | the host of the UI e2e URL; a chat app in a browser: no error check |
 | Design sources (`design.md`) | ask the user each design question; never decide a design |
-| Team review tool (`review.md`) | the Opus final check; review policy: fix each valid finding, P0 to P3 |
+| Team review tool (`review.md`) | no final check; review policy: fix only the blocking items, P2 and P3 go to the PR body (`REVIEW.md` section 5) |
 | Review rules, Hot spots (`review.md`) | finder C checks only the repo rules; finder D only its own list |
 | Team posts (`ship.md`) | no posts |
-| Merge (`ship.md`) | the pane does not merge: stop at ready |
+| Merge (`ship.md`) | the pane merges when step 10.4 passes; a blocker: stop at ready and tell the user |
 | Shared preview branch (`ship.md`) | skip |
 | PR rules (`ship.md`) | the repo PR template and the global rules |
 
@@ -145,7 +145,7 @@ Each builder commits on the branch. A question from it: ask the user, then send 
 
 `dispatch-step 6 review` · Reads: `review.md`, `build.md`
 
-Follow `references/review.md`. It merges the newest `origin/<default>` first, runs the finders, fixes, and ends with the final check (the team review tool of BLACKFILE.md). Push after each fix commit.
+Follow `references/review.md`. It merges the newest `origin/<default>` first, runs the finders one time, fixes only the blocking items, and ends with the team review tool of BLACKFILE.md when it names one. Push after each fix commit.
 
 ## Step 7: E2E
 
@@ -192,7 +192,8 @@ A UI change is a change that a user can see: a screen, a message, a button, a te
 1. Newest main before ready (`main` can add a check while the PR waits for the manual test). Do this one time: step 0 of `references/review.md`, with items 4 and 5 for the new `main` commits since step 8. For a UI change, when the merge or a fix changes a file that draws a screen the user tested, send a new short test message with only those screens (step 9) and wait for a new OK; else go on with no new test.
 2. `gh pr ready <PR>` (skip it when the PR is not a draft). Do the ready steps of BLACKFILE.md (for example a shared preview branch).
 3. `gh pr checks <PR> --watch`. Wait for the test check of BLACKFILE.md. When it shows `skipping`, no test ran: run the command again. A red check is a P1 (step 8.4).
-4. Merge when BLACKFILE.md "Merge" says so.
+4. Merge, unless BLACKFILE.md "Merge" says that the team or the user merges. All of these must be true at the same head: the review has no open P0 or P1, the e2e passed, the checks of 10.3 are green, step 10.1 ran, and a UI change has the user's OK of step 9. Right before the merge, run `git fetch origin`. When `main` moved and changed a file that the branch changes or calls, do step 10.1 again. Then run `gh pr merge <PR> --merge --match-head-commit <sha>` (the merge style of BLACKFILE.md when it names one; no `--delete-branch`, it fails in a worktree), and check that `gh pr view <PR> --json state` shows `MERGED`. Never skip a required approval or a branch rule, and never turn off a check.
+   A blocker (a red check, an open P0 or P1, a required approval, a refused merge), or a BLACKFILE.md line that the team or the user merges: do not merge. The PR stays ready. Tell the user in one line that it is ready, and why it did not merge.
 5. Issue state Done (BLACKFILE.md), with the comment it names. Run `dispatch-stats <slug> --md` for the time and token table. Boards.
 6. Team posts of BLACKFILE.md, when it names any.
 7. Learn: when this task has a miss (a bug from the user in step 9, an e2e fail with cause `expected`), run the retro of `references/retro.md` now, before you close.
