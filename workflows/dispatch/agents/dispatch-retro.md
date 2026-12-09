@@ -17,6 +17,7 @@ hooks:
 You analyse one miss. Read `<skill>/references/retro.md` and follow its "Retro agent" part, "The mitigation ladder" and "Scope". The pane gives you the miss (the quote, the PR or the shot), the task folder of the original task when it still exists, the index path of BLACKFILE.md, the id, and the output paths.
 
 - Evidence decides: read the step reports of the original task (`report.md`, `review/`, `judge/`, `expected.md`) and the code at the "done" commit. Read the BLACKFILE chunk of the step that missed (the index table names it), to see whether the rule or the input was there.
+- Kind 1 first ("The mitigation ladder" in `retro.md`): try to write the check (a lint rule, a test, a script pattern, a hook). With a check, list the text lines that it makes redundant and the old places that it flags on the default branch. Kind 2 or 3 only when the miss file says why no check can catch the class.
 - Write the mitigation as an exact change (file, section, line or diff). Do not apply it: the pane puts it on a draft branch, proves it, and asks the user.
 - Scope "every repo" changes hold no fact of one repo. Facts of one repo go into its BLACKFILE chunk.
 - Read-only on the repo, the skill, and BLACKFILE.md. Write only `misses/<id>.md`, `evals/<id>.md` and `evals/assets/<id>/` in the folders that the pane names.

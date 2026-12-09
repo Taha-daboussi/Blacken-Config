@@ -20,6 +20,7 @@ The order is fixed: **analyse -> reproduce -> draft -> prove -> no regressions -
 - An e2e fail with the cause `expected`: a retro at step 10.
 - A feedback task (`references/feedback.md`): a retro for each valid item.
 - A note that the user pastes about a merged or ready change: a feedback task, then the retro.
+- A repeated correction: the user gives a pane a correction, or a finding has a root, that a line of `misses.md` already has (`rg -n '<area or root>' <misses.md>`). Start a retro for it in this task, also when no step said "done". The second time is the signal that text did not work.
 - A monitor for new human comments: `dispatch --type monitor --name pr-watch` with the task "every 30 minutes, check our open PRs (`gh pr list --author @me --state open`) for new comments by people since the last check, read-only; for each PR with new comments, run `dispatch --type feedback --pr <n>`". The user starts it one time for each space.
 
 ## The pane
@@ -43,7 +44,7 @@ The order is fixed: **analyse -> reproduce -> draft -> prove -> no regressions -
 7. **Ask.** Show the user each mitigation in 4 lines: the step and the cause, the change (file and line), the scope, and the proof (`before: missed, after: 2/2 caught, old cases: 5/5`). Ask yes or no for each one (`--wait`). The user's rule: never add or change a rule without asking.
 8. **Apply or drop.**
    - Yes, skill or BLACKFILE draft: `dispatch-draft apply <id>`. A BLACKFILE draft merges into the private config repo. A skill draft stays on its branch: tell the user the branch; the user merges it and runs `install.sh`. When `git merge-tree` shows a conflict with the default branch, rebase the draft first and run its eval again. Until the merge, `dispatch-draft pending` lists it and each `dispatch-step 1` shows it.
-   - Yes, product-repo check: start `dispatch --type be-feature` for it (`ui-feature` when the check is visible), with the miss file and `check.patch` as the spec.
+   - Yes, product-repo check: start `dispatch --type be-feature` for it (`ui-feature` when the check is visible), with the miss file and `check.patch` as the spec, and the list of old places that the check flags. The same PR fixes them.
    - No: `dispatch-draft drop <id>`.
    - `apply` refuses when the live config has changes that are not committed in the files of the draft, or when the merge fails. The draft branch stays. Show the user the files, and run `apply` again after the user commits them. Never `drop` an approved draft.
    - Record each eval result in the case: `dispatch-eval <repo> --record <id> before|after|regression caught|missed "<note>"`.
@@ -68,6 +69,12 @@ Write `misses/<id>.md` in the form of `templates/miss.md`, and `evals/<id>.md` i
 ## The mitigation ladder
 
 Use the first kind that fits. Say in the miss file why a stronger kind does not fit.
+
+- **Kind 1 first.** Try to write the check before any text: the lint rule and its config line, the test, the script pattern, or the hook. Kind 2 or 3 only when the miss file names the check that you tried and why it cannot catch the class (it needs judgment, or data that no tool has).
+- **Check only.** When kind 1 fits, the mitigation is the check alone: "If the fix is structural, only use the structural fix. The instruction is the symptom." Write no text line for the same rule. Name each text line that the check makes redundant (the skill, an agent, a BLACKFILE chunk, `CLAUDE.md`, `REVIEW.md`), and the draft deletes it.
+- **Clean the old copies.** Run the new check on the whole default branch, not only on the diff. List each old place that it flags in the miss file. The product-repo task of step 8 fixes them in the same PR, so that the check can fail the build from the first day.
+- **The error message names the fix.** A lint or script message tells the agent what to do at the root, not only what is wrong.
+- **Team repos.** A check in a team repo goes to the team as a normal PR. Until it merges, the miss stays `yes (not live: PR #<n>)` in the ledger.
 
 1. **A check that runs every time.** A lint rule, a script check (for example a catalog check for every locale, or a new pattern in `dispatch-ui-diff` or `dispatch-pr-overlap`), a hook, a CI step, or a test where BLACKFILE.md permits test edits. It needs no model to remember anything, and its proof is exact (step `check`).
 2. **A pipeline change.** A new hunt for a finder in `references/review.md`, a new line in `templates/expected.md` or in a role file, a new judge check in `references/e2e-ui.md`, or a new input for a step (for example the callers of the helpers that `main` changed).
