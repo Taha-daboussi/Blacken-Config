@@ -129,6 +129,16 @@ Start `dispatch-builder` with the task folder, the worktree, the mode (`bug` or 
 - Kind `UI`: one builder, part `UI` (Sonnet).
 - Kind `both`: two builders, one after the other, on the same branch. First part `logic` (the model of "Builder model"): the "Backend checks" and the acceptance lines that change state or data. Then part `UI` (Sonnet): the "UI steps". Give the second builder the commits and the changed files of the first. The UI builder may edit only the files that draw a screen; a shared file (a translation catalog, a handler that draws and acts) belongs to the logic builder, and the UI builder adds only the UI lines in it. A UI builder that finds that its part needs a logic change stops and returns it: send that change to a logic builder, then start the UI builder again with the new commits. At most 2 such rounds; then stop and ask the user.
 
+**Bug tasks: no repro, no fix.** Mode `bug` starts with a repro, before any fix:
+
+1. The builder writes the cheapest run that shows the symptom on the code before the fix: a failing test where BLACKFILE.md "Tests" permits test edits; else a command or a script; else, for a screen, the path of step 7 on the test env of BLACKFILE.md.
+2. It runs the repro 2 times. Both runs must show the symptom of the issue, not another failure. It writes `repro.md` in the task folder: the command, the base commit, and the output of each run.
+3. A failing test goes in its own commit before the fix commit, so the history shows the test fail and then pass.
+4. No repro after 3 tries: the builder writes no fix. It returns what it tried, with each command and its output. Run `dispatch-step 4 build --wait "no repro for <issue key>"`, and give the user the tries and one question: more facts (the account, the time, the data), or close the issue.
+5. The same symptom already passes on the newest `main` (another commit fixed it): no fix. Tell the user the commit, and go on to step 10 with nothing to merge.
+
+The repro is the first proof of the fix: after the fix, the same command must pass. The PR body lists it under "Verification".
+
 Each builder commits on the branch. A question from it: ask the user, then send the answer back. When it stops with a disagreement about `expected.md`, check the source that it names. When the source agrees with the builder, start `dispatch-spec` again to correct that line. When it does not, the builder follows `expected.md`.
 
 ## Step 5: Simplify, gate, tests
