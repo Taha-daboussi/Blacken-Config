@@ -4,6 +4,7 @@ import { spaces, agents, terminals, focused, theme, shared, setShared, readTextF
 
 const WORKSPACES = [
   { id: "kubbly", label: "Kubbly", match: /kubbly|monorepo/i },
+  { id: "labsonline", label: "labsonline", match: /1ds|lab/i },
 ];
 const TYPE_ORDER = { started: 0, unstarted: 1, backlog: 2, triage: 3, completed: 4, canceled: 5 };
 const PRIORITIES = [[1, "Urgent"], [2, "High"], [3, "Medium"], [4, "Low"], [0, "No priority"]];
