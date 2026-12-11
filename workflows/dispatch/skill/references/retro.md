@@ -20,6 +20,7 @@ The order is fixed: **analyse -> reproduce -> draft -> prove -> no regressions -
 - An e2e fail with the cause `expected`: a retro at step 10.
 - A feedback task (`references/feedback.md`): a retro for each valid item.
 - A note that the user pastes about a merged or ready change: a feedback task, then the retro.
+- A correction: each time the user corrects a pane (the agent did not do what the user expected), the pane runs a mini-retro in the same task. Write the cause in one line (the file, the prompt, or the input that made the agent do it), and one fix, a check first ("The mitigation ladder"). Show it to the user in 4 lines and ask yes or no. A mini-retro has no eval case. When the same root comes again, run the full retro (next line).
 - A repeated correction: the user gives a pane a correction, or a finding has a root, that a line of `misses.md` already has (`rg -n '<area or root>' <misses.md>`). Start a retro for it in this task, also when no step said "done". The second time is the signal that text did not work.
 - A monitor for new human comments: `dispatch --type monitor --name pr-watch` with the task "every 30 minutes, check our open PRs (`gh pr list --author @me --state open`) for new comments by people since the last check, read-only; for each PR with new comments, run `dispatch --type feedback --pr <n>`". The user starts it one time for each space.
 
