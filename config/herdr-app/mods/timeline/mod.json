@@ -1,1 +1,9 @@
-{ "place": "none" }
+{
+  "place": "none",
+  "palette": [
+    { "title": "Timeline: turns", "command": "timeline.turns", "words": "timeline history turns" },
+    { "title": "Timeline: screenshots", "command": "timeline.shots", "words": "timeline shots screenshots" },
+    { "title": "Timeline: agent answers", "command": "timeline.agent", "words": "timeline claude answers" },
+    { "title": "Timeline: compare the last two screenshots", "command": "timeline.compare", "words": "timeline compare before after slider" }
+  ]
+}

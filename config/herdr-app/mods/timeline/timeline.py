@@ -16,7 +16,7 @@ STATE = os.path.join(HOME, ".cache", "herdr-timeline")
 MOD = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.dirname(os.path.dirname(MOD))
 CACHE = os.path.join(MOD, ".cache")
-STATE_VERSION = 3
+STATE_VERSION = 4
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 WANTED = (b'"type":"user"', b'"type":"assistant"', b'"type":"custom-title"', b'"type":"agent-name"', b'"subtype":"away_summary"')
 URL = re.compile(r"https?://[^\s<>\"'`\]}|\\]+")
@@ -113,6 +113,8 @@ def new_state(path, inode):
 def note_links(state, text, when):
     for url in URL.findall(text):
         url = url.rstrip(".,;:!?)*_'\"")
+        if any(mark in url for mark in ("$", "{", "<", "*", "...", "\u2026")):
+            continue
         if 12 <= len(url) <= 300 and url not in state["links"]:
             state["links"][url] = when
     if len(state["links"]) > 400:

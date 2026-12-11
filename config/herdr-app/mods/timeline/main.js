@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, TextView, Scrollbar } from "gpui-base";
-import { terminals, focused, exec, theme, settings, window, layout, props, appHome, checking, openOverlay, closeOverlay } from "herdr";
+import { terminals, focused, exec, theme, settings, window, layout, props, appHome, checking, openOverlay, closeOverlay, nextCommand } from "herdr";
 
 const MOD = "mods/timeline";
 const icon = (name) => `${MOD}/${name}.svg`;
@@ -72,6 +72,23 @@ export default class Timeline extends View {
     this.tab = "timeline"; this.expanded = new Set(); this.limit = 400; this.data = null; this.want = null; this.loaded = null;
     this.lastLoad = 0; this.dirty = true; this.busy = {}; this.tried = {}; this.cardError = {}; this.linksOpen = false; this.picked = null;
     cx.timer.every(3000, (cx) => this.tick(cx));
+    if (checking()) return;
+    cx.spawn(async (cx) => {
+      for (;;) {
+        this.command(await nextCommand());
+        cx.notify();
+      }
+    });
+  }
+
+  command(name) {
+    if (name === "turns") this.tab = "timeline";
+    else if (name === "shots" || name === "agent") this.tab = name;
+    else if (name === "compare") {
+      const shots = this.data?.ok ? this.data.shots : [];
+      const last = shots[shots.length - 1];
+      if (last) this.open(last, partner(last, shots), this.data.off ?? 0);
+    }
   }
 
   target() {
