@@ -70,3 +70,9 @@ The pane runs `/simplify` one time on the files that the branch changed, then th
 - Add a seam only for an outside service that a test must replace with a fake (a payment provider, a network call, a mail sender). This is the only case where an interface with one real implementation is correct (section 3).
 - Before a refactor, or a change that must keep the same output, add a golden test: save the current output on the base, and check that the new code gives the same output.
 - For a pure function with a rule (for example "sort two times equals sort one time"), add a property-based test that checks the rule on many random inputs. Do this only when the repo already has a property-test library (section 2, rung 5).
+
+## 10. Work loop
+
+- Write a whole unit (a file, a module, a screen) in one pass. Run the check one time, and fix all its errors together. Do not edit and build function by function.
+- In the edit loop, run the fastest check of only the changed package (its type check, or its tests). Run the full build and all tests only at the gate (step 5).
+- When the repo can generate the shape (a code generator, a scaffold command, types from a schema), run it first. Then write only the bodies.
