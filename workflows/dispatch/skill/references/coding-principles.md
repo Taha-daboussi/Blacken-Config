@@ -69,7 +69,7 @@ The pane runs `/simplify` one time on the files that the branch changed, then th
 
 - Add a seam only for an outside service that a test must replace with a fake (a payment provider, a network call, a mail sender). This is the only case where an interface with one real implementation is correct (section 3).
 - Before a refactor, or a change that must keep the same output, add a golden test: save the current output on the base, and check that the new code gives the same output.
-- For a pure function with a rule (for example "sort two times equals sort one time"), add a property-based test that checks the rule on many random inputs. Do this only when the repo already has a property-test library (section 2, rung 5).
+- For a pure function that computes money, a split, a rounding, a unit conversion, or a result from an order of events, add a property test: a rule that holds for every input (the parts add up to the total; the result is never negative; the order of the events does not change the result; a conversion there and back gives the same value). Check the rule, never the same formula as the code. Use the property tool of the repo: Go native fuzzing (`func FuzzX` with `f.Add` seeds) counts as one; BLACKFILE.md "Tests" can name another. Also add edge rows with literal values (for example $34.99, $35, $35.01): only literal rows kill mutants. When the repo has no property tool, write the edge rows only, and say so in the report.
 
 ## 10. Work loop
 
