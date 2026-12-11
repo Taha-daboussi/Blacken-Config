@@ -24,7 +24,7 @@ for f in statusline-command.sh session-summary.sh session-pr.sh; do
   backup "$HOME/.claude/$f"
   cp "$repo/claude/$f" "$HOME/.claude/"
 done
-for s in be-delusional be-ambitious; do
+for s in be-delusional be-ambitious optimize; do
   backup "$HOME/.claude/skills/$s"
   mkdir -p "$HOME/.claude/skills/$s"
   rsync -a "$repo/claude/skills/$s/" "$HOME/.claude/skills/$s/"
