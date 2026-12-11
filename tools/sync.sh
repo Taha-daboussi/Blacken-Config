@@ -36,7 +36,7 @@ cp "$HOME/.claude/hooks/session-namer.sh" "$repo/claude/hooks/"
 for f in statusline-command.sh session-summary.sh session-pr.sh; do
   cp "$HOME/.claude/$f" "$repo/claude/"
 done
-for s in be-delusional be-ambitious; do
+for s in be-delusional be-ambitious optimize; do
   rsync -a --delete "$HOME/.claude/skills/$s/" "$repo/claude/skills/$s/"
 done
 
