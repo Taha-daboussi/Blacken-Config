@@ -179,7 +179,7 @@ export default class Tabs extends View {
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
-    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "linear", "github", "videos"];
+    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "timeline", "linear", "github", "videos"];
     this.syncPanel(space, panel, body, enabled);
     const videos = newVideoCount();
     const panelButton = (id, label, icon) => {
@@ -201,6 +201,7 @@ export default class Tabs extends View {
       .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu-space", kind: "popup", width: 250, height: 512 })))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
+      .child(panelButton("timeline", "Timeline", "mods/timeline/timeline.svg"))
       .child(panelButton("linear", "Linear", "mods/linear/linear.svg"))
       .child(panelButton("github", "GitHub", "mods/github/github.svg"))
       .child(panelButton("videos", videos ? `Videos ${videos}` : "Videos", "mods/videos/video.svg"))

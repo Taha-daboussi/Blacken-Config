@@ -159,6 +159,13 @@
                           }
                         },
                         {
+                          "id": "timeline",
+                          "type": "block",
+                          "content": {
+                            "mod": "timeline"
+                          }
+                        },
+                        {
                           "id": "linear",
                           "type": "block",
                           "content": {
