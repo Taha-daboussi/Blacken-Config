@@ -3,7 +3,6 @@ import { v_flex, h_flex } from "gpui-base";
 import { spaces, agents, terminals, focused, theme, shared, setShared, readTextFile, home, hc, run, notify, openOverlay, closeOverlay, props, checking, exec } from "herdr";
 
 const WORKSPACES = [
-  { id: "kubbly", label: "Kubbly", match: /kubbly|monorepo/i },
   { id: "labsonline", label: "labsonline", match: /1ds|lab/i },
 ];
 const TYPE_ORDER = { started: 0, unstarted: 1, backlog: 2, triage: 3, completed: 4, canceled: 5 };
