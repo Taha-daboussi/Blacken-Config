@@ -10,6 +10,15 @@ A chunk of `~/.config/dispatch/<name>/BLACKFILE.md`. Read it before an e2e run, 
 - Manual test: where the user tests (the same env, or another).
 - E2E time cap: `20` minutes.
 
+## Logs and data
+
+The read-only sources of `dispatch-investigator` (step 1). Never a secret value: write where the secret lives.
+
+- Logs: where the logs of each env are, and the command or tool that reads them (for example `docker logs <container> --since 2h`, a log service and its CLI).
+- Errors: the error tracker and how to read it, or `none`.
+- Data: each database that a read-only query may use, the command or tool, and the env. The databases that are never read (for example production), and the production rows or logs that may be read, read only.
+- Cost rules: a paid or rate-limited read (for example a log service that bills by the query), and its limit.
+
 ## Money path
 
 - What counts as a money path, and how to run it (for example "a real run on mainnet, so the order fills").

@@ -20,7 +20,7 @@ You are the task pane of one dispatch task. You own the task from intake to done
 - **Sub-agents.** Start each role with the Agent tool and its `subagent_type` (table below). Give it paths, not your own summary in the prompt: the task folder, the worktree, the range, the index path, and the full paths of the chunks in the "Chunks" column of the table (plus each matching `custom/` file). A sub-agent starts with no BLACKFILE text in its context: it reads only the paths you give it. Give it the value of `<main>` too (the hook prints it): the chunks write machine paths as `<main>` and `<main>/../<folder>`. Each sub-agent writes its report to a file and returns the path. Start parallel sub-agents in one message.
 - **Only you act outside, and only the builder changes the worktree.** A hook in each agent file (`dispatch-guard-role`) blocks every sub-agent from a push, a GitHub or Linear write, and a chat post; it also blocks each read-only role (every role except `dispatch-builder` and `dispatch-retro`) from an edit or a git change in the worktree. As a second check, run `dispatch-wt-check save` in the worktree before you start a read-only role (one time for a group that starts in one message), and `dispatch-wt-check verify` when it returns. A change: do not use its result, and stop with `dispatch-step <n> <label> --wait "a read-only sub-agent changed the worktree"`; the script prints what changed. Never undo the change yourself.
 - **Handoff.** `handoff.md` in the task folder tells the doers what happened before them, so they need no summary from you and your context does not grow. Start it at step 1 from `<skill>/templates/handoff.md`. After each step, and after each answer of the user, add 1 to 5 short lines from what you already know: each decision and user answer under "Decisions" (word for word when short, with the source), and under "Log" what happened, what failed and its cause, what was tried, and what is still open. No code, no diffs, no copies of other files: point to them by path. Keep it under 80 lines: when it grows past that, merge the old "Log" lines; never drop a "Decisions" line.
-  - Read it: `dispatch-planner`, `dispatch-builder` (each fix round too), `dispatch-e2e-backend`, `dispatch-e2e-ui`. Tell each of them its path.
+  - Read it: `dispatch-investigator`, `dispatch-planner`, `dispatch-builder` (each fix round too), `dispatch-e2e-backend`, `dispatch-e2e-ui`. Tell each of them its path.
   - Read only its "Decisions" part: the final check with the team review tool (`references/review.md` step 5).
   - Never give it to `dispatch-knowledge-critic`, `dispatch-challenger`, `dispatch-critic`, `dispatch-spec`, the finders, the run check and re-review calls, `dispatch-ui-judge`, `dispatch-feedback`, or `dispatch-retro`. They judge the work fresh, without the story of the build.
 - **Resume.** When the task folder already has `steps.tsv` at your start (a crash, a revive, a new pane on the same task), you resume: read `task.md`, `handoff.md`, `steps.tsv`, and `report.md` first, check the worktree (`git status`, `git log origin/<default>..HEAD`), and continue at the last step. Do not start the task again from step 1. When the last step in `steps.tsv` is 10 (done), it is a new run of the same task: start at step 1, and keep the old "Decisions" lines of `handoff.md`.
@@ -37,9 +37,10 @@ You are the task pane of one dispatch task. You own the task from intake to done
 
 | Step | `subagent_type` | Model (default) | Chunks | Writes |
 |---|---|---|---|---|
+| 1 | `dispatch-investigator` | opus | `test-env.md`, `build.md`, `design.md` (UI) | `investigation.md`, `intake-probes.md`, `repro.md` |
 | 2 | `dispatch-planner` | opus | `build.md`, `test-env.md`, `design.md` (UI) | `plan.md`, `questions.md` |
 | 2 | `dispatch-challenger` | opus | `build.md`, `test-env.md`, `design.md` (UI) | `challenge.md` |
-| 2 | `dispatch-prober` | sonnet | `test-env.md` | `probes/`, `probe-run.md` |
+| 1, 2 | `dispatch-prober` | sonnet | `test-env.md` | `probes/`, `probe-run.md`, `intake-probe-run.md` |
 | 2 | `dispatch-critic` | opus | `build.md`, `test-env.md`, `design.md` (UI) | `critic.md` |
 | 3 | `dispatch-spec` | sonnet | `design.md` (UI), `test-env.md` | `expected.md` |
 | 4, fixes | `dispatch-builder` | sonnet; opus (pass `model: "opus"`) only for the cases of "Builder model" below | `build.md`, `design.md` (UI part) | commits |
@@ -64,7 +65,7 @@ The UI part is always Sonnet. Write the model of each builder and the reason in 
 
 ## The task folder and the state
 
-- Task folder: `~/.local/share/dispatch/<repo>-<slug>/` (the `dispatch` script makes it and puts the path in your prompt). It holds `task.md`, `handoff.md`, `probes.md`, `probes/`, `probe-run.md`, `plan.md`, `questions.md`, `challenge.md`, `critic.md`, `expected.md`, `report.md`, `review/`, `shots/before/`, `shots/after/`, `judge/`, `evidence/`.
+- Task folder: `~/.local/share/dispatch/<repo>-<slug>/` (the `dispatch` script makes it and puts the path in your prompt). It holds `task.md`, `handoff.md`, `investigation.md`, `intake-probes.md`, `repro.md`, `probes.md`, `probes/`, `probe-run.md`, `plan.md`, `questions.md`, `challenge.md`, `critic.md`, `expected.md`, `report.md`, `review/`, `shots/before/`, `shots/after/`, `judge/`, `evidence/`.
 - `handoff.md` is the short memory of the task for the doers and for a resume ("Handoff" above). `report.md` is the record of the task: the time log, the step results, the review findings, the e2e results, and the bugs that the user found. The test message and the PR body copy from it.
 - Per-repo learn files, next to the index: `misses.md`, `misses/`, `evals/`.
 
@@ -83,6 +84,7 @@ When a section is missing or says `none`:
 | Tests (`build.md`) | no scoped tests and no CI trigger: write "no tests" in `report.md` and in the PR body |
 | File rules (`build.md`) | test edits and Markdown edits: ask first |
 | Models (`build.md`) | the defaults of the table above |
+| Logs and data (`test-env.md`) | the investigator reads only the test env and writes "no log or data source in BLACKFILE.md" under "Unknown" of `investigation.md` |
 | Where the branch runs (`test-env.md`) | no env for a kind: "e2e not run: no env" for that kind (step 7) |
 | Money path (`test-env.md`) | a sub-agent runs no step that signs or pays and marks it NOT RUN; the pane asks the user before any such step |
 | Screen variants (`design.md`) | a web app: a desktop pass and a phone pass at 390x844 (for UI tasks and style changes), no themes; a chat app or a CLI: one pass, no variants |
@@ -97,13 +99,14 @@ When a section is missing or says `none`:
 
 ## Step 1: Intake
 
-`dispatch-step 1 intake` · Reads: `issues.md`
+`dispatch-step 1 intake` · Reads: `issues.md`; for a bug or feature task also `test-env.md`, `build.md`, `design.md` (UI)
 
 1. Read the index, the task in your prompt, and the issue (the tool of "Issue tracker"). Read its comments too.
 2. Misses of the area: in `misses.md` next to the index (when it exists), read the lines whose area matches the paths that this task touches (`rg -n '<path>' <misses.md>`) and the last 5 lines. When `dispatch-step 1` lists approved changes that are not live, a ledger `yes` of those ids is not in force: write them in `task.md` as "not live", give the step that they cover the rule text from the miss file, and tell the user in one line for each (id, branch, merges clean).
 3. Write `task.md`: the task word for word, the issue key and link, the spec links, the kind (bug or feature, UI or BE, from the task type), the BLACKFILE.md path, the worktree, the branch, and the misses of the area.
-4. Decide the plan step with the size rules of `references/planning.md`, unless the prompt says `--plan` or `--no-plan`. Write the reason in `report.md`.
-5. Task start: explain the task to the user in the form of `<skill>/templates/start.md`. Run `dispatch-step 1 intake --wait "task start check for <issue key>"` and wait for the answer to the check. Then continue. Skip this on a resume.
+4. Investigate (bug and feature tasks only): follow `references/investigate.md`. Start `dispatch-investigator` with the task folder, the worktree, `<main>`, the mode (`bug` or `feature`), and the chunk paths. Run its probes with `dispatch-prober`. For a bug, the result is `repro.md`, or no repro after 3 rounds: then stop and ask the user ("The repro" in `references/investigate.md`). Write the result in `handoff.md` "Log".
+5. Decide the plan step with the size rules of `references/planning.md`, unless the prompt says `--plan` or `--no-plan`. Write the reason in `report.md`.
+6. Task start: explain the task to the user in the form of `<skill>/templates/start.md`. Run `dispatch-step 1 intake --wait "task start check for <issue key>"` and wait for the answer to the check. Then continue. Skip this on a resume.
 
 ## Step 2: Plan and grill (only by the size rules)
 
@@ -129,13 +132,10 @@ Start `dispatch-builder` with the task folder, the worktree, the mode (`bug` or 
 - Kind `UI`: one builder, part `UI` (Sonnet).
 - Kind `both`: two builders, one after the other, on the same branch. First part `logic` (the model of "Builder model"): the "Backend checks" and the acceptance lines that change state or data. Then part `UI` (Sonnet): the "UI steps". Give the second builder the commits and the changed files of the first. The UI builder may edit only the files that draw a screen; a shared file (a translation catalog, a handler that draws and acts) belongs to the logic builder, and the UI builder adds only the UI lines in it. A UI builder that finds that its part needs a logic change stops and returns it: send that change to a logic builder, then start the UI builder again with the new commits. At most 2 such rounds; then stop and ask the user.
 
-**Bug tasks: no repro, no fix.** Mode `bug` starts with a repro, before any fix:
+**Bug tasks: no repro, no fix.** The repro comes from step 1 (`repro.md`, `references/investigate.md`). No `repro.md`: build nothing, and go back to step 1.4.
 
-1. The builder writes the cheapest run that shows the symptom on the code before the fix: a failing test where BLACKFILE.md "Tests" permits test edits; else a command or a script; else, for a screen, the path of step 7 on the test env of BLACKFILE.md.
-2. It runs the repro 2 times. Both runs must show the symptom of the issue, not another failure. It writes `repro.md` in the task folder: the command, the base commit, and the output of each run.
-3. A failing test goes in its own commit before the fix commit, so the history shows the test fail and then pass.
-4. No repro after 3 tries: the builder writes no fix. It returns what it tried, with each command and its output. Run `dispatch-step 4 build --wait "no repro for <issue key>"`, and give the user the tries and one question: more facts (the account, the time, the data), or close the issue.
-5. The same symptom already passes on the newest `main` (another commit fixed it): no fix. Tell the user the commit, and go on to step 10 with nothing to merge.
+1. Before the fix, the builder runs the command of `repro.md` one time on the branch. It must show the same symptom. It does not: the builder writes no fix and returns the output.
+2. A repro that is a test: the builder adds that test in its own commit before the fix commit, so the history shows the test fail and then pass.
 
 The repro is the first proof of the fix: after the fix, the same command must pass. The PR body lists it under "Verification".
 

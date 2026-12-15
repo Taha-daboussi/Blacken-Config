@@ -15,10 +15,10 @@ Check where you run: `hc get "$HC_TERMINAL_ID" | jq -r '.labels.where'` prints `
 
 ## The pipeline in one pane
 
-Each bug, feature, review, or feedback task runs in one pane, from intake to done. The pane is the orchestrator. Sub-agents with fixed models do each role (`<config>/agents/dispatch-*.md`). The planner proves its facts with probes that Sonnet runs. Sonnet builds; Opus builds only a bug with no plan and a money-path change. The footer (the Claude status line) shows the step, for example `dispatch 6/10 review`, and `⏳` when the pane waits for the user, who also gets one ping. The pane steps are in `references/pipeline.md`.
+Each bug, feature, review, or feedback task runs in one pane, from intake to done. The pane is the orchestrator. Sub-agents with fixed models do each role (`<config>/agents/dispatch-*.md`). At intake, the investigator studies each bug or feature from every side, and makes the repro of a bug. The planner proves its facts with probes that Sonnet runs. Sonnet builds; Opus builds only a bug with no plan and a money-path change. The footer (the Claude status line) shows the step, for example `dispatch 6/10 review`, and `⏳` when the pane waits for the user, who also gets one ping. The pane steps are in `references/pipeline.md`.
 
 ```
-1 intake -> 2 plan + grill (size rules) -> 3 expected (before code) -> 4 build -> 5 simplify, gate, tests
+1 intake + investigate (logs, data, memory, library, similar products, repro) -> 2 plan + grill (size rules) -> 3 expected (before code) -> 4 build -> 5 simplify, gate, tests
 -> 6 review (merge main, finders A-D, team tool) -> 7 e2e (backend, UI) -> 8 draft PR + CI tests
 -> 9 manual test (UI changes only) -> 10 ready, merge, done, learn, close
 ```
