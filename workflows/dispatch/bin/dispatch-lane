@@ -113,7 +113,7 @@ count_json() {
     files=$((files + 1))
   done <"$tmp"
   if ((${#risk_res[@]})); then
-    git diff --name-only -M -z "$mb" "$head" >"$tmp" || { rm -f "$tmp"; die "git diff $mb $head failed"; }
+    git diff --name-only --no-renames -z "$mb" "$head" >"$tmp" || { rm -f "$tmp"; die "git diff $mb $head failed"; }
     while IFS= read -r -d '' name; do
       for re in "${risk_res[@]}"; do
         if grep -Eq -- "$re" <<<"$name"; then
@@ -198,17 +198,17 @@ case $cmd in
     [[ -n ${reason//[[:space:]]/} ]] || die "give the reason in one line"
     need_task
     how=$([[ $cmd == look1 ]] && echo "look 1" || echo move)
-    if [[ $cmd == look1 && -r $task_dir/lane.json && -r $task_dir/steps.tsv ]]; then
-      ended=$(awk -F'\t' '$2 == 10 { t = $1 } END { print t + 0 }' "$task_dir/steps.tsv")
-      if (($(jq -r '.at // 0' "$task_dir/lane.json") < ended)); then
-        mv "$task_dir/lane.json" "$task_dir/lane-$ended.json"
-      fi
-    fi
     if [[ $lane == quick && $by != user ]]; then
       read_settings "$build"
       if [[ -z $quick_on ]]; then
         lane=standard
         reason="the quick lane is off for this repo (no \"quick: on\" in \"Lanes\" of build.md). $reason"
+      fi
+    fi
+    if [[ $cmd == look1 && -r $task_dir/lane.json && -r $task_dir/steps.tsv ]]; then
+      ended=$(awk -F'\t' '$2 == 10 { t = $1 } END { print t + 0 }' "$task_dir/steps.tsv")
+      if (($(jq -r '.at // 0' "$task_dir/lane.json") < ended)); then
+        mv "$task_dir/lane.json" "$task_dir/lane-$ended.json"
       fi
     fi
     set_lane "$how" "$lane" "$reason" "$by"
