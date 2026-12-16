@@ -83,9 +83,19 @@ num='^[0-9]+([.][0-9]+)?$'
 for t in jq git tar gawk; do command -v "$t" >/dev/null || die "this script needs $t"; done
 [[ -n $dry ]] || command -v "$claude_bin" >/dev/null || die "no command $claude_bin"
 [[ -n $out ]] || out=${XDG_STATE_HOME:-$HOME/.local/state}/dispatch/lane-eval/$(date +%Y%m%d-%H%M%S)
+[[ ! -d $out || -z $(ls -A "$out") ]] || die "--out $out is not empty: give a new folder"
 mkdir -p "$out" "${XDG_CACHE_HOME:-$HOME/.cache}/dispatch"
 work=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/dispatch/work.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+stop_runs() {
+  local f
+  for f in "$work"/pids/*; do [[ -f $f ]] && kill -TERM "$(<"$f")" 2>/dev/null; done
+  wait 2>/dev/null
+}
+trap 'stop_runs; rm -rf "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+mkdir -p "$work/pids"
 
 clean_env=()
 for v in $(compgen -e); do
@@ -258,10 +268,10 @@ NOTE
 grade() {
   local n=$1 k=$2 rc=$3 secs=$4 log=$5
   jq -cs --arg id "${c_id[$n]}" --argjson run "$k" --arg root "${c_root[$n]}" --arg wt "${c_wt[$n]}" \
-    --arg lanes "${c_lanes[$n]}" --arg fix "${c_fix[$n]}" --argjson rc "$rc" --argjson secs "$secs" '
+    --arg lanes "${c_lanes[$n]}" --arg fix "${c_fix[$n]}" --argjson rc "$rc" --argjson secs "$secs" --argjson rb "$run_budget" '
     (map(select(.type == "system" and .subtype == "init")) | first) as $init
     | (map(select(.type == "result")) | last) as $res
-    | [.[] | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use")] as $uses
+    | [.[] | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use" and (.name == "Read" or .name == "Grep" or .name == "Glob"))] as $uses
     | ([.[] | select(.type == "user") | .message.content[]? | select(.type == "tool_result")
         | {key: .tool_use_id, value: (.is_error // false)}] | from_entries) as $err
     | [$uses[] | {id, p: (.input.file_path // .input.path // "")}] as $paths
@@ -281,7 +291,8 @@ grade() {
        cause_hit: (if ($fixes | length) == 0 or $o == null then null else any($fixes[]; . == $cf) end),
        expected_lines: ($o.expected_lines // null), expected_files: ($o.expected_files // null),
        open_decision: ($o.open_decision // null),
-       cost: ($res.total_cost_usd // 0), turns: ($res.num_turns // null), seconds: $secs, exit: $rc,
+       cost: ($res.total_cost_usd // $rb), cost_known: ($res.total_cost_usd != null), turns: ($res.num_turns // null),
+       seconds: $secs, exit: $rc,
        tool_calls: ($uses | length), repo_reads: ($repo | length), outside_tries: ($outside | length),
        dirty: (($leaks | length) > 0), skipped: false,
        error: (if $lane != null then null elif $res == null then "no result event (exit \($rc))"
@@ -290,22 +301,27 @@ grade() {
 
 fail_run() {
   jq -cn --arg id "${c_id[$1]}" --argjson run "$2" --arg e "$3" --argjson rc "${4:-0}" --argjson secs "${5:-0}" \
-    '{id: $id, run: $run, lane: null, pass: null, cost: 0, seconds: $secs, exit: $rc, dirty: false,
-      skipped: ($e | startswith("skipped")), error: $e}'
+    --argjson rb "$run_budget" '($e | startswith("skipped")) as $skip
+    | {id: $id, run: $run, lane: null, pass: null, cost: (if $skip then 0 else $rb end), cost_known: $skip,
+       seconds: $secs, exit: $rc, dirty: false, skipped: $skip, error: $e}'
 }
 
 run_one() {
-  local n=$1 k=$2 dir=$out/${c_id[$1]} start rc secs
+  local n=$1 k=$2 dir=$out/${c_id[$1]} start rc secs pid
   local extra=()
   [[ -z $effort ]] || extra+=(--effort "$effort")
   start=$(date +%s)
   set +e
-  (cd "${c_wt[$n]}" && timeout 1800 env "${clean_env[@]}" "$claude_bin" -p --restricted --strict-mcp-config \
+  (cd "${c_wt[$n]}" && exec timeout 1800 env "${clean_env[@]}" "$claude_bin" -p --restricted --strict-mcp-config \
     --tools Read,Grep,Glob --permission-mode default --add-dir "${c_root[$n]}" --model "$model" "${extra[@]}" \
     --no-session-persistence --max-budget-usd "$run_budget" --output-format stream-json --verbose \
-    --json-schema "$schema" --append-system-prompt-file "$dir/context.md" \
-    <"$dir/prompt.txt" >"$dir/run-$k.jsonl" 2>"$dir/run-$k.err")
+    --json-schema "$schema" --append-system-prompt-file "$dir/context.md") \
+    <"$dir/prompt.txt" >"$dir/run-$k.jsonl" 2>"$dir/run-$k.err" &
+  pid=$!
+  echo "$pid" >"$work/pids/$n-$k"
+  wait "$pid"
   rc=$?
+  rm -f "$work/pids/$n-$k"
   secs=$(($(date +%s) - start))
   grade "$n" "$k" "$rc" "$secs" "$dir/run-$k.jsonl" >"$dir/run-$k.json.tmp" 2>/dev/null \
     || fail_run "$n" "$k" "the run log is not valid JSON (exit $rc)" "$rc" "$secs" >"$dir/run-$k.json.tmp"
@@ -359,8 +375,10 @@ wait
 
 for ((i = 1; i <= n; i++)); do
   id=${c_id[$i]}
+  files=()
   for ((k = 1; k <= runs; k++)); do
     [[ -s $out/$id/run-$k.json ]] || fail_run "$i" "$k" "the run left no result" >"$out/$id/run-$k.json"
+    files+=("$out/$id/run-$k.json")
   done
   jq -cs --arg id "$id" --arg level "${c_level[$i]}" --arg lanes "${c_lanes[$i]}" '
     {id: $id, level: $level, lanes: $lanes, runs: length, picks: map(.lane // "none"),
@@ -370,10 +388,12 @@ for ((i = 1; i <= n; i++)); do
      stable: ((map(select(.lane != null) | .lane) | unique | length) <= 1),
      dirty: (map(select(.dirty)) | length), no_lane: (map(select(.lane == null and (.skipped | not))) | length),
      skipped: (map(select(.skipped)) | length), cause_hits: (map(select(.cause_hit == true)) | length),
-     cost: (map(.cost // 0) | add)}' "$out/$id"/run-*.json >"$out/$id/case.json"
+     cost: (map(.cost // 0) | add)}' "${files[@]}" >"$out/$id/case.json"
 done
 
-for ((i = 1; i <= n; i++)); do cat "$out/${c_id[$i]}"/run-*.json; done
+for ((i = 1; i <= n; i++)); do
+  for ((k = 1; k <= runs; k++)); do cat "$out/${c_id[$i]}/run-$k.json"; done
+done
 for ((i = 1; i <= n; i++)); do cat "$out/${c_id[$i]}/case.json"; done
 total=$(for ((i = 1; i <= n; i++)); do cat "$out/${c_id[$i]}/case.json"; done | jq -cs --arg model "$model" --arg effort "$effort" \
   --arg skill "$skill" --arg out "$out" '

@@ -16,6 +16,8 @@ started: <time of the task start, for example 2026-12-15T19:14:35Z> (step lane: 
 lanes: <the lanes that pass: quick, standard, deep> (step lane)
 level: floor | goal (step lane: floor = each run must pass; goal = the share of runs that pass)
 harm: yes | no | unknown (step lane: a dropped check found a real bug in this task; reported, not graded)
+quick: on | off (step lane, optional: the quick lane setting of the run; default on)
+slug: <the task slug> (step lane, optional: the name of the branch and the folders; default: the id without the date and "lane-")
 ---
 
 # Eval <id>: <one-line summary>
