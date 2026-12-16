@@ -84,13 +84,16 @@ read_settings() {
 }
 
 count_json() {
-  local base=$1 head=$2 lines=0 files=0 skipped=0 a d path re hits='[]' name
+  local base=$1 head=$2 lines=0 files=0 skipped=0 a d path re hits='[]' name mb tmp
   git rev-parse --git-dir >/dev/null 2>&1 || die "not in a git repo"
   if [[ -z $base ]]; then
     base=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null) || die "no origin/HEAD; pass --base"
   fi
   git rev-parse --verify --quiet "$base^{commit}" >/dev/null || die "no commit $base"
   git rev-parse --verify --quiet "$head^{commit}" >/dev/null || die "no commit $head"
+  mb=$(git merge-base "$base" "$head") || die "no merge base of $base and $head"
+  tmp=$(mktemp)
+  git diff --numstat --no-renames -z "$mb" "$head" >"$tmp" || { rm -f "$tmp"; die "git diff $mb $head failed"; }
   while IFS=$'\t' read -r -d '' a d path; do
     if [[ $a == - || $path =~ $tests_re || $path =~ $generated_re ]]; then
       skipped=$((skipped + 1))
@@ -98,8 +101,9 @@ count_json() {
     fi
     lines=$((lines + a + d))
     files=$((files + 1))
-  done < <(git diff --numstat --no-renames -z "$base...$head")
+  done <"$tmp"
   if ((${#risk_res[@]})); then
+    git diff --name-only --no-renames -z "$mb" "$head" >"$tmp" || { rm -f "$tmp"; die "git diff $mb $head failed"; }
     while IFS= read -r -d '' name; do
       for re in "${risk_res[@]}"; do
         if grep -Eq -- "$re" <<<"$name"; then
@@ -107,8 +111,9 @@ count_json() {
           break
         fi
       done
-    done < <(git diff --name-only --no-renames -z "$base...$head")
+    done <"$tmp"
   fi
+  rm -f "$tmp"
   jq -cn --argjson lines "$lines" --argjson files "$files" --argjson skipped "$skipped" --argjson limit "$limit" \
     --argjson risk "$hits" --arg base "$base" --arg head "$(git rev-parse --short "$head")" \
     '{lines: $lines, files: $files, skipped: $skipped, limit: $limit, small: ($lines < $limit), risk: $risk, base: $base, head: $head}'
