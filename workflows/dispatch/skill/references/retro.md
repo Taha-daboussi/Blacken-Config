@@ -99,6 +99,7 @@ Do each job:
 - step `plan`: start `dispatch-planner`, then the probes (`references/planning.md`, "Probes"; the job `worktree` is the probe worktree, so skip steps 1 and 4), then `dispatch-challenger`, then `dispatch-critic` on a fresh folder with a copy of `assets/task.md`; check that `plan.md`, `probes.md`, `challenge.md`, or `critic.md` names the item.
 - step `ui-judge`: run `dispatch-ui-diff` and one `dispatch-ui-judge` on the saved shot and text in `assets/`.
 - step `check`: the script runs it and prints `result` (`caught`, `false_alarm`). No sub-agent.
+- step `lane`: run the job `command` (`dispatch-lane-eval`). It runs step 1 to item 3a of the old task 3 times with a headless pane, in a copy of the repo at the case commit and of the config at the task start, and grades the lane. Each run costs money: give `--budget`.
 
 When the job has a `skill_dir` other than `<skill>`, or an `agents_dir`, put these lines first in the sub-agent prompt: "Skill folder: `<skill_dir>`: read each `<skill>/...` path from there. Role file: `<agents_dir>/<subagent_type>.md`: follow it in place of your built-in instructions." Always give the job `blackfile` path as the index.
 

@@ -11,9 +11,10 @@ dispatch-eval: prepare, run and record the eval cases of the dispatch learn loop
                                               write a result into the case and the miss file
   dispatch-eval <repo> --cleanup <id>|--all   remove the eval worktrees
   dispatch-eval --all-repos --cleanup         remove the eval worktrees of every repo
+  dispatch-eval <repo> --main                 print the main checkout of the repo
 
 Options:
-  --step <step>     only the cases of this step (review, expected, plan, ui-judge, check, none)
+  --step <step>     only the cases of this step (review, expected, plan, ui-judge, check, lane, none)
   --skill <dir>     skill folder for the sub-agents (a draft from dispatch-draft); default ~/.claude/skills/dispatch
   --agents <dir>    role files for the sub-agents (a draft); default: the installed agents
   --config <dir>    config folder whose <repo>/ chunks the sub-agents read (a draft); default ~/.config/dispatch.
@@ -21,7 +22,8 @@ Options:
 
 A model step (review, expected, plan, ui-judge) prints a job: the pane starts the sub-agent that it names, with the
 paths of the job, and compares the report with the case "Must report". Step `check` runs here with no model and
-prints the result. Step `none` (or another step) prints "replayable": false.
+prints the result. Step `lane` prints a job with the command of dispatch-lane-eval: it starts a headless pane for
+each run and costs money, so dispatch-eval does not run it. Step `none` (or another step) prints "replayable": false.
 U
   exit 2
 }
@@ -30,6 +32,7 @@ die() { echo "dispatch-eval: $*" >&2; exit 1; }
 live=${XDG_CONFIG_HOME:-$HOME/.config}/dispatch
 root=$live
 skill=${DISPATCH_SKILL_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/dispatch}
+default_skill=$skill
 agents=
 only_step=
 
@@ -155,6 +158,14 @@ jobs_for_repo() {
     cdir=$live/$repo/evals
     common=(--arg id "$id" --arg repo "$repo" --arg step "$step" --arg case "$f" --arg assets "$cdir/assets/$id"
       --arg blackfile "$root/$repo/BLACKFILE.md" --arg skill "$skill" --arg agents "$agents" --arg scope "$(fm "$f" scope)")
+    if [[ $step == lane ]]; then
+      cmd=(dispatch-lane-eval "$f")
+      [[ $skill == "$default_skill" ]] || cmd+=(--skill "$skill")
+      [[ $root == "$live" ]] || cmd+=(--config "$root")
+      jq -cn "${common[@]}" --argjson cmd "$(printf '%s\0' "${cmd[@]}" | jq -Rsc 'split("\u0000")[:-1]')" \
+        '{id: $id, repo: $repo, step: $step, case: $case, command: $cmd, replayable: true}'
+      continue
+    fi
     case $step in
       review|expected|plan|ui-judge|check) ;;
       *) jq -cn "${common[@]}" '{id: $id, repo: $repo, step: $step, case: $case, replayable: false,
@@ -229,6 +240,9 @@ case $1 in
   --cleanup)
     (($# >= 2)) || usage
     cleanup_repo "$repo" "$2"
+    ;;
+  --main)
+    main_of "$repo"
     ;;
   *)
     jobs_for_repo "$repo" "$1"

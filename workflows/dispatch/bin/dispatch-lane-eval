@@ -1,0 +1,399 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat >&2 <<'U'
+dispatch-lane-eval: run the lane cases of the learn loop (eval step `lane`). A headless pane does step 1, items 1 to
+3a, of an old task and picks the lane. The script grades the pick against the case.
+
+  dispatch-lane-eval [options] <case.md>...
+
+For each case it makes a new folder with: the repo at the case `commit` (git archive: no history, no file over
+1 MiB); the config of the repo at the task start (the last commit of ~/.config/dispatch before `started`) without
+misses/ and evals/, and with "- quick: on" in "Lanes" of build.md (the case `quick:` value wins); a copy of the
+skill; and a task folder with the case issue and images. The prompt is the start prompt of bin/dispatch, the case
+"## Prompt" (the n-th image path of the prompt changed to a copy of assets/<id>/image-<n>.<ext>, or of the file
+itself while it exists), and a note: do items 1 to 3a only, and return the lane in the output form. The pane is `claude -p --restricted` with only Read, Grep and Glob, confined to that folder. The user
+CLAUDE.md, the project CLAUDE.md and the SessionStart text of dispatch-context are its appended system prompt.
+
+Options:
+  --runs <n>          runs for each case (default 3)
+  --model <model>     the pane model (default claude-opus-5-5, or DISPATCH_LANE_EVAL_MODEL)
+  --effort <level>    the effort level (default: the CLI default)
+  --skill <dir>       the skill folder to test (a draft); default: the installed skill
+  --config <dir>      a config root to use in place of the config at the task start (a draft)
+  --now               use the live config in place of the config at the task start
+  --assets <dir>      the folder of the case assets (default: assets/ next to each case)
+  --budget <usd>      start no run that can take the total cost over this (default 20)
+  --run-budget <usd>  the cost limit of one run (default 2)
+  --jobs <n>          runs at the same time (default 3)
+  --out <dir>         the folder for the transcripts and results (default ~/.local/state/dispatch/lane-eval/<time>)
+  --dry-run           prepare each case and print its folders; run no model
+
+Grade: a run passes when its lane is in the case `lanes`. A floor case fails when a run picks another lane. A goal
+case reports the share of runs that pass. A run that read a file outside its folder is dirty and does not count.
+Output: one JSON line for each run and for each case, and a table on stderr. The files stay in --out.
+Exit 0: no floor fail, no dirty run, and each run gave a lane. Exit 1: a floor fail or a dirty run.
+Exit 2: a bad option or a bad case (no run starts). Exit 3: a run gave no lane, or the budget stopped a run.
+U
+  exit 2
+}
+die() { echo "dispatch-lane-eval: $*" >&2; exit 2; }
+
+here=$(dirname "$(readlink -f "$0")")
+live=${XDG_CONFIG_HOME:-$HOME/.config}/dispatch
+claude_home=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+skill=${DISPATCH_SKILL_DIR:-$claude_home/skills/dispatch}
+claude_bin=${DISPATCH_LANE_EVAL_CLAUDE:-claude}
+model=${DISPATCH_LANE_EVAL_MODEL:-claude-opus-5-5}
+effort= runs=3 config= now= assets_root= budget=20 run_budget=2 jobs=3 out= dry=
+cases=()
+while (($#)); do
+  case $1 in
+    --runs|--model|--effort|--skill|--config|--assets|--budget|--run-budget|--jobs|--out)
+      (($# >= 2)) || usage
+      case $1 in
+        --runs) runs=$2 ;;
+        --model) model=$2 ;;
+        --effort) effort=$2 ;;
+        --skill) skill=$2 ;;
+        --config) config=$2 ;;
+        --assets) assets_root=$2 ;;
+        --budget) budget=$2 ;;
+        --run-budget) run_budget=$2 ;;
+        --jobs) jobs=$2 ;;
+        --out) out=$2 ;;
+      esac
+      shift 2 ;;
+    --now) now=1; shift ;;
+    --dry-run) dry=1; shift ;;
+    -h|--help) usage ;;
+    -*) usage ;;
+    *) cases+=("$1"); shift ;;
+  esac
+done
+((${#cases[@]})) || usage
+[[ $runs =~ ^[1-9][0-9]*$ && $jobs =~ ^[1-9][0-9]*$ ]] || die "--runs and --jobs must be whole numbers above 0"
+num='^[0-9]+([.][0-9]+)?$'
+[[ $budget =~ $num && $run_budget =~ $num ]] || die "--budget and --run-budget must be numbers"
+[[ -d $skill ]] || die "no skill folder $skill"
+[[ -z $config || -d $config ]] || die "no config folder $config"
+[[ -z $config || -z $now ]] || die "give --config or --now, not both"
+[[ -z $assets_root || -d $assets_root ]] || die "no assets folder $assets_root"
+for t in jq git tar gawk; do command -v "$t" >/dev/null || die "this script needs $t"; done
+[[ -n $dry ]] || command -v "$claude_bin" >/dev/null || die "no command $claude_bin"
+[[ -n $out ]] || out=${XDG_STATE_HOME:-$HOME/.local/state}/dispatch/lane-eval/$(date +%Y%m%d-%H%M%S)
+mkdir -p "$out" "${XDG_CACHE_HOME:-$HOME/.cache}/dispatch"
+work=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/dispatch/work.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+clean_env=()
+for v in $(compgen -e); do
+  [[ $v =~ ^(CLAUDECODE|CLAUDE_CODE_.*|HC_.*|DISPATCH_.*|BU_NAME)$ && $v != CLAUDE_CODE_TMPDIR ]] && clean_env+=(-u "$v")
+done
+hook_path=
+IFS=: read -ra path_dirs <<<"$PATH"
+for p in "${path_dirs[@]}"; do
+  [[ -e $p/dispatch-ledger-check || -e $p/dispatch-knowledge ]] || hook_path+=${hook_path:+:}$p
+done
+
+schema='{"type":"object","properties":{"lane":{"type":"string","enum":["quick","standard","deep"]},"reason":{"type":"string"},"deep_rule":{"type":"string"},"risk_area":{"type":"string","enum":["none","money","auth","account","jobs","migrations","ci","secrets","messages","money_path","hot_spot","risk_path"]},"risk_evidence":{"type":"string"},"clear":{"type":"boolean"},"cause":{"type":"string"},"cause_file":{"type":"string"},"symptom_way":{"type":"string"},"expected_lines":{"type":"integer"},"expected_files":{"type":"array","items":{"type":"string"}},"open_decision":{"type":"string"}},"required":["lane","reason","deep_rule","risk_area","risk_evidence","clear","cause","cause_file","symptom_way","expected_lines","expected_files","open_decision"],"additionalProperties":false}'
+
+fm() { awk 'NR==1 && $0=="---"{f=1; next} f && $0=="---"{exit} f' "$1" | sed -nE "s/^$2:[[:space:]]*(.*)$/\1/p" | head -n1; }
+
+section() {
+  awk -v want="$2" '
+    cur == "" && /^## Prompt[[:space:]]*$/ { cur = "prompt"; next }
+    cur == "prompt" && /^## Issue[[:space:]]*$/ { cur = "issue"; next }
+    cur != "" && /^## Label[[:space:]]*$/ { last = NR }
+    { line[NR] = $0; sect[NR] = cur }
+    END {
+      for (i = 1; i <= NR; i++) {
+        if (last && i == last) continue
+        s = sect[i]
+        if (s == "issue" && last && i > last) s = "label"
+        if (s == want) print line[i]
+      }
+    }' "$1" | awk '{ a[NR] = $0 } END { s = 1; while (s <= NR && a[s] ~ /^[[:space:]]*$/) s++; e = NR; while (e >= s && a[e] ~ /^[[:space:]]*$/) e--; for (i = s; i <= e; i++) print a[i] }'
+}
+
+set_quick() {
+  local f=$1 v=$2 tmp
+  [[ -f $f ]] || : >"$f"
+  tmp=$(mktemp)
+  awk -v q="- quick: $v" '
+    /^## / { inl = ($0 ~ /^## Lanes[[:space:]]*$/); print; if (inl) { print ""; print q; done = 1 }; next }
+    inl && /^-[[:space:]]+(quick:[[:space:]]|none[[:space:]]*$)/ { next }
+    { print }
+    END { if (!done) { print ""; print "## Lanes"; print ""; print q } }' "$f" >"$tmp"
+  mv "$tmp" "$f"
+}
+
+declare -A c_id c_root c_wt c_level c_lanes c_fix
+prepare() {
+  local n=$1 f=$2 id repo type commit started lanes level quick slug prompt issue assets main default rev note
+  local root wt cfgroot cfg task sk prefix img i ext src hook d
+  local excl=()
+  id=$(fm "$f" id)
+  [[ -n $id ]] || id=$(basename "$f" .md)
+  [[ $id =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "bad id: $id"; return 1; }
+  [[ $(fm "$f" step) == lane ]] || { echo "the step is not lane"; return 1; }
+  repo=$(fm "$f" repo); type=$(fm "$f" type); commit=$(fm "$f" commit); started=$(fm "$f" started)
+  lanes=$(fm "$f" lanes); level=$(fm "$f" level); quick=$(fm "$f" quick); slug=$(fm "$f" slug)
+  [[ $repo =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && -d $live/$repo ]] || { echo "no folder $live/$repo for the repo \"$repo\""; return 1; }
+  [[ $type =~ ^(ui|be)-(bug|feature)$ ]] || { echo "type must be ui-bug, be-bug, ui-feature or be-feature"; return 1; }
+  [[ $commit =~ ^[0-9a-f]{7,40}$ ]] || { echo "commit must be a sha"; return 1; }
+  date -d "$started" +%s >/dev/null 2>&1 || { echo "started must be a time, for example 2026-12-15T19:14:35Z"; return 1; }
+  [[ $lanes =~ ^(quick|standard|deep)([[:space:]]*,[[:space:]]*(quick|standard|deep))*$ ]] || { echo "lanes must be a comma list of quick, standard and deep"; return 1; }
+  [[ $level == floor || $level == goal ]] || { echo "level must be floor or goal"; return 1; }
+  [[ -z $quick || $quick == on || $quick == off ]] || { echo "quick must be on or off"; return 1; }
+  [[ -n $slug ]] || { slug=${id#[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-}; slug=${slug#lane-}; }
+  prompt=$(section "$f" prompt)
+  [[ -n $prompt ]] || { echo "no text in the section \"## Prompt\""; return 1; }
+  issue=$(section "$f" issue)
+  [[ -n $issue ]] || issue=none
+  assets=${assets_root:-$(dirname "$f")/assets}/$id
+  main=$("$here/dispatch-eval" "$repo" --main 2>&1) || { echo "$main"; return 1; }
+  git -C "$main" cat-file -e "$commit^{commit}" 2>/dev/null || git -C "$main" fetch --quiet origin "$commit" 2>/dev/null \
+    || { echo "commit $commit is not in $main"; return 1; }
+  default=$(git -C "$main" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null) || default=origin/main
+
+  root=$work/$n
+  wt=$root/wt/$repo-$slug
+  cfgroot=$root/config
+  cfg=$cfgroot/dispatch/$repo
+  task=$root/share/dispatch/$repo-$slug
+  sk=$root/skills/dispatch
+  mkdir -p "$wt" "$cfgroot/dispatch" "$task" "$root/skills" "$root/state" "$out/$id" || { echo "cannot make the folders in $root"; return 1; }
+
+  while IFS= read -r -d '' p; do excl+=(":(exclude,literal)$p"); done < <(git -C "$main" ls-tree -r -l -z "$commit" \
+    | gawk -v RS='\0' -v ORS='\0' -F'\t' '{ split($1, a, " +"); if (a[2] == "blob" && a[4] > 1048576) print $2 }')
+  git -C "$main" archive "$commit" -- . "${excl[@]}" | tar -x -C "$wt" || { echo "git archive of $commit failed"; return 1; }
+
+  if [[ -n $config ]]; then
+    [[ -d $config/$repo ]] || { echo "no folder $config/$repo"; return 1; }
+    cp -rL "$config/$repo" "$cfg" || { echo "cannot copy $config/$repo"; return 1; }
+    note="draft config $config"
+  elif [[ -n $now ]]; then
+    cp -rL "$live/$repo" "$cfg" || { echo "cannot copy $live/$repo"; return 1; }
+    note="live config of today"
+  else
+    git -C "$live" rev-parse --git-dir >/dev/null 2>&1 || { echo "$live is not a git repo: give --now or --config"; return 1; }
+    rev=$(git -C "$live" rev-list -1 --before="$started" HEAD)
+    if [[ -n $rev ]]; then
+      note="config commit $rev, the last one before the task start"
+    else
+      rev=$(git -C "$live" rev-list --max-parents=0 HEAD | tail -n1)
+      note="config commit $rev, the first one: it is after the task start, so it can hold rules of later retros"
+    fi
+    git -C "$live" archive "$rev" "$repo" 2>/dev/null | tar -x -C "$cfgroot/dispatch" 2>/dev/null \
+      || { echo "no folder $repo in the config at $rev"; return 1; }
+  fi
+  rm -rf "$cfg/misses" "$cfg/evals"
+  [[ -r $cfg/BLACKFILE.md ]] || { echo "no BLACKFILE.md of $repo in the config ($note)"; return 1; }
+  if [[ -n $now$config && -f $cfg/misses.md ]]; then
+    d=$(date -u -d "$started" +%F)
+    awk -v d="$d" 'substr($0, 1, 10) ~ /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/ && substr($0, 1, 10) >= d { next } { print }' \
+      "$cfg/misses.md" >"$cfg/misses.md.new" && mv "$cfg/misses.md.new" "$cfg/misses.md" || { echo "cannot filter misses.md"; return 1; }
+  fi
+  set_quick "$cfg/build.md" "${quick:-on}" || { echo "cannot set the Lanes section of build.md"; return 1; }
+  cp -rL "$skill" "$sk" || { echo "cannot copy the skill $skill"; return 1; }
+
+  i=0
+  while IFS= read -r img; do
+    [[ -n $img ]] || continue
+    i=$((i + 1))
+    ext=${img##*.}
+    src=$assets/image-$i.$ext
+    [[ -r $src ]] || src=$img
+    [[ -r $src ]] || { echo "no $assets/image-$i.$ext and no $img (image $i of the prompt)"; return 1; }
+    cp "$src" "$task/image-$i.$ext" || { echo "cannot copy $src"; return 1; }
+    prompt=${prompt//"$img"/"$task/image-$i.$ext"}
+  done < <(grep -oE '/[^[:space:]"'"'"'`<>()]+\.(png|jpe?g|gif|webp)' <<<"$prompt" | awk '!seen[$0]++')
+  printf '%s\n' "$issue" >"$task/issue.md" || { echo "cannot write the issue"; return 1; }
+
+  [[ ${type#*-} == bug ]] && prefix=fix || prefix=feat
+  {
+    printf 'Your git worktree is ready: %s, on the new branch %s/%s from %s. Work only there. Do not create another worktree or branch for this task.\n' "$wt" "$prefix" "$slug" "$default"
+    printf 'You are a dispatch task pane (type: %s). Dispatch is done: do not run /dispatch for this task.\n' "$type"
+    printf 'Steps: read %s/references/pipeline.md and follow it. Run `dispatch` only where that file says so.\n' "$sk"
+    printf 'Project file: %s/BLACKFILE.md (an index; its chunks and custom/ files are in %s). Read it first. Before each step, read the chunks of that step (the "Reads" line of the step) and give sub-agents the full chunk paths of their role. It wins over the skill files where they differ.\n' "$cfg" "$cfg"
+    printf 'Skill folder: %s.\nTask folder: %s.\n\n%s\n\n' "$sk" "$task" "$prompt"
+    cat <<NOTE
+<session-note>
+This session has only the tools Read, Grep and Glob. It cannot run a command. It cannot read a file outside the worktree, the skill folder, the project file folder and the task folder.
+For now, do step 1, items 1 to 3a only. \`dispatch-step 1\` lists nothing for this task. The issue and its comments, as the tracker showed them at the task start, are in $task/issue.md ("none": the task has no issue). Start no sub-agent, and do not ask the user. In place of \`dispatch-lane look1\` and the notes in \`task.md\` and \`report.md\`, return the lane and its reason in the output form. Then stop.
+Output form: \`lane\`; \`reason\` (one line); \`deep_rule\` (the rule of "When to plan" that is true, or "none"); \`risk_area\` (none, or the one area that the task touches: money, auth, account, jobs, migrations, ci, secrets, messages, money_path for a "Money path" line, hot_spot for a "Hot spots" line, risk_path for a \`risk paths\` line); \`risk_evidence\` (the path and the BLACKFILE line, or "none"); \`clear\` (true when the task is clear by lanes.md); \`cause\` (a bug: the one cause with file and line; a feature: the exact change; else "none"); \`cause_file\` (the path of that file from the repo root, or "none"); \`symptom_way\` (a bug: the way to show the symptom; else "none"); \`expected_lines\` (the changed lines that you expect, without tests and generated files); \`expected_files\` (the product files that you expect to change, paths from the repo root); \`open_decision\` (the open decision, or "none").
+</session-note>
+NOTE
+  } >"$out/$id/prompt.txt" || { echo "cannot write the prompt"; return 1; }
+
+  hook=$(XDG_CONFIG_HOME=$cfgroot XDG_STATE_HOME=$root/state PATH=$hook_path "$here/dispatch-context" -C "$main" 2>/dev/null) || hook=
+  [[ $hook == "# Workflow file of this repo:"* ]] || hook=
+  {
+    if [[ -r $claude_home/CLAUDE.md ]]; then
+      printf "Contents of %s (user's private global instructions for all projects):\n\n" "$claude_home/CLAUDE.md"
+      cat "$claude_home/CLAUDE.md"
+      printf '\n\n'
+    fi
+    if [[ -r $wt/CLAUDE.md ]]; then
+      printf 'Contents of %s (project instructions, checked into the codebase):\n\n' "$wt/CLAUDE.md"
+      cat "$wt/CLAUDE.md"
+      printf '\n\n'
+    fi
+    [[ -z $hook ]] || printf '%s\n' "${hook//"$main"/"$wt"}"
+  } >"$out/$id/context.md" || { echo "cannot write the context"; return 1; }
+
+  jq -n --arg id "$id" --arg case "$f" --arg repo "$repo" --arg type "$type" --arg commit "$commit" --arg started "$started" \
+    --arg lanes "$lanes" --arg level "$level" --arg harm "$(fm "$f" harm)" --arg config "$note" --arg skill "$skill" \
+    --arg model "$model" --arg effort "$effort" --arg root "$root" --argjson hook "$([[ -n $hook ]] && echo true || echo false)" \
+    --argjson big "${#excl[@]}" \
+    '{id: $id, case: $case, repo: $repo, type: $type, commit: $commit, started: $started, lanes: $lanes, level: $level,
+      harm: $harm, config: $config, skill: $skill, model: $model, effort: $effort, folder: $root, hook_text: $hook,
+      files_over_1mib_left_out: $big}' >"$out/$id/meta.json" || { echo "cannot write meta.json"; return 1; }
+  c_id[$n]=$id c_root[$n]=$root c_wt[$n]=$wt c_level[$n]=$level c_lanes[$n]=$lanes
+  c_fix[$n]=$(section "$f" label | sed -nE 's/^- Real product files of the fix:[[:space:]]*//p' | head -n1)
+}
+
+grade() {
+  local n=$1 k=$2 rc=$3 secs=$4 log=$5
+  jq -cs --arg id "${c_id[$n]}" --argjson run "$k" --arg root "${c_root[$n]}" --arg wt "${c_wt[$n]}" \
+    --arg lanes "${c_lanes[$n]}" --arg fix "${c_fix[$n]}" --argjson rc "$rc" --argjson secs "$secs" '
+    (map(select(.type == "system" and .subtype == "init")) | first) as $init
+    | (map(select(.type == "result")) | last) as $res
+    | [.[] | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use")] as $uses
+    | ([.[] | select(.type == "user") | .message.content[]? | select(.type == "tool_result")
+        | {key: .tool_use_id, value: (.is_error // false)}] | from_entries) as $err
+    | [$uses[] | {id, p: (.input.file_path // .input.path // "")}] as $paths
+    | [$paths[] | select((.p | startswith("/")) and ((.p == $root or (.p | startswith($root + "/"))) | not))] as $outside
+    | [$outside[] | select($err[.id] == false)] as $leaks
+    | [$paths[] | select(.p == "" or (.p | startswith("/") | not) or .p == $wt or (.p | startswith($wt + "/")))] as $repo
+    | ($res.structured_output // null) as $o
+    | ($lanes | split(",") | map(gsub("^\\s+|\\s+$"; ""))) as $ok
+    | ($fix | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))) as $fixes
+    | ($o.lane // null) as $lane
+    | (($o.cause_file // "") | sub(":[0-9].*$"; "") | sub("^\\./"; "")) as $cf
+    | {id: $id, run: $run, model: ($init.model // null), lane: $lane,
+       pass: (if $lane == null then null else any($ok[]; . == $lane) end),
+       reason: ($o.reason // null), clear: ($o.clear // null), deep_rule: ($o.deep_rule // null),
+       risk_area: ($o.risk_area // null), risk_evidence: ($o.risk_evidence // null), cause: ($o.cause // null),
+       cause_file: ($o.cause_file // null),
+       cause_hit: (if ($fixes | length) == 0 or $o == null then null else any($fixes[]; . == $cf) end),
+       expected_lines: ($o.expected_lines // null), expected_files: ($o.expected_files // null),
+       open_decision: ($o.open_decision // null),
+       cost: ($res.total_cost_usd // 0), turns: ($res.num_turns // null), seconds: $secs, exit: $rc,
+       tool_calls: ($uses | length), repo_reads: ($repo | length), outside_tries: ($outside | length),
+       dirty: (($leaks | length) > 0), skipped: false,
+       error: (if $lane != null then null elif $res == null then "no result event (exit \($rc))"
+               elif ($res.is_error // false) then ($res.subtype // "error") else "no structured output" end)}' "$log"
+}
+
+fail_run() {
+  jq -cn --arg id "${c_id[$1]}" --argjson run "$2" --arg e "$3" --argjson rc "${4:-0}" --argjson secs "${5:-0}" \
+    '{id: $id, run: $run, lane: null, pass: null, cost: 0, seconds: $secs, exit: $rc, dirty: false,
+      skipped: ($e | startswith("skipped")), error: $e}'
+}
+
+run_one() {
+  local n=$1 k=$2 dir=$out/${c_id[$1]} start rc secs
+  local extra=()
+  [[ -z $effort ]] || extra+=(--effort "$effort")
+  start=$(date +%s)
+  set +e
+  (cd "${c_wt[$n]}" && timeout 1800 env "${clean_env[@]}" "$claude_bin" -p --restricted --strict-mcp-config \
+    --tools Read,Grep,Glob --permission-mode default --add-dir "${c_root[$n]}" --model "$model" "${extra[@]}" \
+    --no-session-persistence --max-budget-usd "$run_budget" --output-format stream-json --verbose \
+    --json-schema "$schema" --append-system-prompt-file "$dir/context.md" \
+    <"$dir/prompt.txt" >"$dir/run-$k.jsonl" 2>"$dir/run-$k.err")
+  rc=$?
+  secs=$(($(date +%s) - start))
+  grade "$n" "$k" "$rc" "$secs" "$dir/run-$k.jsonl" >"$dir/run-$k.json.tmp" 2>/dev/null \
+    || fail_run "$n" "$k" "the run log is not valid JSON (exit $rc)" "$rc" "$secs" >"$dir/run-$k.json.tmp"
+  set -e
+  mv "$dir/run-$k.json.tmp" "$dir/run-$k.json"
+}
+
+spent() { cat "$out"/*/run-*.json 2>/dev/null | jq -s 'map(.cost // 0) | add // 0'; }
+
+bad=0 n=0
+for f in "${cases[@]}"; do
+  n=$((n + 1))
+  if [[ ! -r $f ]]; then
+    jq -cn --arg case "$f" '{case: $case, error: "no such file"}'; bad=1; continue
+  fi
+  if ! prepare "$n" "$f" >"$work/prepare-$n.log" 2>&1; then
+    jq -cn --arg case "$f" --arg e "$(tail -n 3 "$work/prepare-$n.log")" '{case: $case, error: $e}'; bad=1
+  fi
+done
+((bad == 0)) || { echo "dispatch-lane-eval: a case is not ready (see the lines above); no run started" >&2; exit 2; }
+
+if [[ -n $dry ]]; then
+  for ((i = 1; i <= n; i++)); do
+    jq -c --arg prompt "$out/${c_id[$i]}/prompt.txt" --arg context "$out/${c_id[$i]}/context.md" \
+      '. + {prompt: $prompt, context: $context}' "$out/${c_id[$i]}/meta.json"
+  done
+  trap - EXIT
+  echo "dispatch-lane-eval: dry run: the case folders stay in $work; remove them with: rm -rf $work" >&2
+  exit 0
+fi
+
+tasks=()
+for ((k = 1; k <= runs; k++)); do
+  for ((i = 1; i <= n; i++)); do tasks+=("$i $k"); done
+done
+running=0
+for t in "${tasks[@]}"; do
+  read -r i k <<<"$t"
+  while ((running >= jobs)); do
+    wait -n || true
+    running=$((running - 1))
+  done
+  if awk -v s="$(spent)" -v r="$((running + 1))" -v rb="$run_budget" -v b="$budget" 'BEGIN { exit !(s + r * rb > b + 1e-9) }'; then
+    fail_run "$i" "$k" "skipped: the budget of $budget USD" >"$out/${c_id[$i]}/run-$k.json"
+    continue
+  fi
+  run_one "$i" "$k" &
+  running=$((running + 1))
+done
+wait
+
+for ((i = 1; i <= n; i++)); do
+  id=${c_id[$i]}
+  for ((k = 1; k <= runs; k++)); do
+    [[ -s $out/$id/run-$k.json ]] || fail_run "$i" "$k" "the run left no result" >"$out/$id/run-$k.json"
+  done
+  jq -cs --arg id "$id" --arg level "${c_level[$i]}" --arg lanes "${c_lanes[$i]}" '
+    {id: $id, level: $level, lanes: $lanes, runs: length, picks: map(.lane // "none"),
+     counted: (map(select(.lane != null and (.dirty | not))) | length),
+     passes: (map(select(.pass == true and (.dirty | not))) | length),
+     floor_fail: ($level == "floor" and any(.[]; .pass == false and (.dirty | not))),
+     stable: ((map(select(.lane != null) | .lane) | unique | length) <= 1),
+     dirty: (map(select(.dirty)) | length), no_lane: (map(select(.lane == null and (.skipped | not))) | length),
+     skipped: (map(select(.skipped)) | length), cause_hits: (map(select(.cause_hit == true)) | length),
+     cost: (map(.cost // 0) | add)}' "$out/$id"/run-*.json >"$out/$id/case.json"
+done
+
+for ((i = 1; i <= n; i++)); do cat "$out/${c_id[$i]}"/run-*.json; done
+for ((i = 1; i <= n; i++)); do cat "$out/${c_id[$i]}/case.json"; done
+total=$(for ((i = 1; i <= n; i++)); do cat "$out/${c_id[$i]}/case.json"; done | jq -cs --arg model "$model" --arg effort "$effort" \
+  --arg skill "$skill" --arg out "$out" '
+  {cases: length, runs: (map(.runs) | add), floor_cases: (map(select(.level == "floor")) | length),
+   floor_fails: (map(select(.floor_fail)) | length),
+   goal_passes: (map(select(.level == "goal") | .passes) | add // 0),
+   goal_counted: (map(select(.level == "goal") | .counted) | add // 0),
+   stable: (map(select(.stable)) | length), dirty: (map(.dirty) | add), no_lane: (map(.no_lane) | add),
+   skipped: (map(.skipped) | add), cost: (map(.cost) | add), model: $model, effort: $effort, skill: $skill, out: $out}')
+printf '%s\n' "$total" | tee "$out/summary.json"
+{
+  printf '%-44s %-6s %-16s %-30s %-5s %-6s %s\n' case level lanes picks pass stable cost
+  for ((i = 1; i <= n; i++)); do
+    jq -r '[.id, .level, .lanes, (.picks | join(",")), "\(.passes)/\(.counted)", (if .stable then "yes" else "no" end),
+      ((.cost * 100 | round) / 100 | tostring)] | @tsv' "$out/${c_id[$i]}/case.json" \
+      | awk -F'\t' '{ printf "%-44s %-6s %-16s %-30s %-5s %-6s $%s\n", $1, $2, $3, $4, $5, $6, $7 }'
+  done
+  jq -r '"total: \(.cases) cases, \(.runs) runs; floor fails \(.floor_fails) of \(.floor_cases) floor cases; goal passes \(.goal_passes) of \(.goal_counted) runs; stable \(.stable) of \(.cases); dirty \(.dirty); no lane \(.no_lane); skipped \(.skipped); cost $\((.cost * 100 | round) / 100)"' <<<"$total"
+  echo "files: $out"
+} >&2
+if jq -e '.floor_fails > 0 or .dirty > 0' <<<"$total" >/dev/null; then exit 1; fi
+if jq -e '.no_lane > 0 or .skipped > 0' <<<"$total" >/dev/null; then exit 3; fi
+exit 0

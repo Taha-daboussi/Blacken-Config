@@ -89,6 +89,7 @@ The "Models" section of the `BLACKFILE` of a project can override these values. 
   - `dispatch-queue`: lists, starts and drops the tasks that `dispatch` held back at the limit
   - `dispatch-pr-overlap`: lists the other open PRs whose added lines use a function that this branch changed (step 8, no model)
   - `dispatch-eval`: prepares, runs (step `check`) and records the eval cases of the learn loop, also against a draft (`--skill`, `--agents`, `--config`) and across all repos (`--all-repos`)
+  - `dispatch-lane-eval`: runs the lane cases (eval step `lane`): a headless pane (`claude -p --restricted`, only Read, Grep and Glob) does step 1 to item 3a of an old task in a copy of the repo at the task commit and of the config at the task start, and the script grades the lane against the case; it costs money for each run (`--budget`)
   - `dispatch-draft`: puts a learn-loop mitigation on a draft branch (skill repo or private config repo), then applies or drops it after the user answers
   - `dispatch-guard-expected`: the hook that stops the builder from editing `expected.md`
   - `dispatch-guard-comments`: the hook that stops the builder from adding a code comment line (directives such as `//go:`, `eslint-disable` or `# noqa` pass; a delete passes)
