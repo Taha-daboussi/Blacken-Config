@@ -39,7 +39,7 @@ The research says that "Is this clear?" does not work: people say yes when they 
 
 - Write 3 short sentences. One is the real problem. The two others are near but wrong: a common mix-up, the symptom in place of the cause, or the wrong part of the app. Never a silly one.
 - Put the real problem in a random place: run `shuf -i 1-3 -n 1` and put it at that number.
-- The `LANE` line comes from `dispatch-lane look1` (`references/lanes.md`). Leave it out for a task type with no lane (review, feedback). Leave out "ALSO SEEN" when you saw nothing.
+- The `LANE` line comes from `dispatch-lane look1` (`references/lanes.md`). Leave it out for a task type with no lane (review, feedback). Write "ALSO SEEN" only in a repo that uses the quick lane (the scope lock of `references/lanes.md`), and leave it out when you saw nothing.
 - In the quick lane, do not wait for the answer: start the next step at once, and answer the check when the user replies.
 - The right answer: write "Right." and start the next step.
 - A wrong answer: give the right line and the one fact that makes it right, in 1 to 2 lines. Then start the next step.

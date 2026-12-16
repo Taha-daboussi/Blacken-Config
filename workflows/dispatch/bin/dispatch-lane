@@ -16,10 +16,15 @@ dispatch-lane: record and check the lane of a dispatch task (references/lanes.md
 look1, look2 and move write <task folder>/lane.json (DISPATCH_TASK_DIR, set by dispatch) and set the herdr label
 dispatch.lane (tmux: the window option @dispatch_lane). Run look2 and count in the task worktree.
 
-The count: added + deleted lines of <base>...<head> (default origin/<default>...HEAD), without test files, generated
-files and binary files. Small: less than 150 lines (DISPATCH_LANE_LIMIT). Settings: the "- " lines of the section
-"## Lanes" in the BLACKFILE chunk build.md (default: next to the BLACKFILE of this repo, dispatch-context --path).
-This script uses two of them:
+The count: added + deleted lines of the commits <base>...<head> (default origin/<default>...HEAD). A rename with no
+edit counts 0 lines. Not counted: test files (tests/, __tests__/, testdata/, __snapshots__/, __mocks__/, *_test.*,
+*.test.*, *.spec.*, *_spec.*, test_*.py, conftest.py), generated files (lock files, node_modules/, dist/,
+__generated__/, .next/, *.min.js, *.min.css, *.map, *.snap, *.pb.go, *_generated.*, *.gen.*, *.generated.*) and
+binary files. look2 prints the files that it did not count, and count lists them in "not_counted" (the first 50).
+Small: less than 150 lines (DISPATCH_LANE_LIMIT).
+
+Settings: the "- " lines of the section "## Lanes" in the BLACKFILE chunk build.md (default: next to the BLACKFILE of
+this repo, dispatch-context --path). This script uses two of them:
 
   - quick: on                  the repo uses the quick lane. Without this line the quick lane is off: look1 quick
                                and move quick record standard (not with --user: the user's word wins for one task)
@@ -38,8 +43,8 @@ limit=${DISPATCH_LANE_LIMIT:-150}
 [[ $limit =~ ^[0-9]+$ ]] || die "DISPATCH_LANE_LIMIT must be a number"
 task_dir=${DISPATCH_TASK_DIR:-}
 term=${DISPATCH_TERM:-${HC_TERMINAL_ID:-}}
-tests_re='(^|/)(tests?|__tests__|specs?|e2e|testdata|fixtures|__snapshots__|__mocks__)/|(_test|\.test|\.spec|_spec)\.[A-Za-z0-9]+$|(^|/)test_[^/]*\.py$|(^|/)conftest\.py$'
-generated_re='(^|/)(node_modules|vendor|dist|generated|__generated__|\.next)/|(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|go\.sum|Cargo\.lock|poetry\.lock|uv\.lock|composer\.lock|Gemfile\.lock)$|\.(min\.js|min\.css|map|snap|pb\.go)$|(_generated|\.gen|\.generated)\.[A-Za-z0-9]+$'
+tests_re='(^|/)(tests|__tests__|testdata|__snapshots__|__mocks__)/|(_test|\.test|\.spec|_spec)\.[A-Za-z0-9]+$|(^|/)test_[^/]*\.py$|(^|/)conftest\.py$'
+generated_re='(^|/)(node_modules|dist|__generated__|\.next)/|(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|go\.sum|Cargo\.lock|poetry\.lock|uv\.lock|composer\.lock|Gemfile\.lock)$|\.(min\.js|min\.css|map|snap|pb\.go)$|(_generated|\.gen|\.generated)\.[A-Za-z0-9]+$'
 bt='`'
 
 rank() {
@@ -84,7 +89,7 @@ read_settings() {
 }
 
 count_json() {
-  local base=$1 head=$2 lines=0 files=0 skipped=0 a d path re hits='[]' name mb tmp
+  local base=$1 head=$2 lines=0 files=0 skipped=0 a d path re hits='[]' left='[]' name mb tmp
   git rev-parse --git-dir >/dev/null 2>&1 || die "not in a git repo"
   if [[ -z $base ]]; then
     base=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null) || die "no origin/HEAD; pass --base"
@@ -93,17 +98,22 @@ count_json() {
   git rev-parse --verify --quiet "$head^{commit}" >/dev/null || die "no commit $head"
   mb=$(git merge-base "$base" "$head") || die "no merge base of $base and $head"
   tmp=$(mktemp)
-  git diff --numstat --no-renames -z "$mb" "$head" >"$tmp" || { rm -f "$tmp"; die "git diff $mb $head failed"; }
+  git diff --numstat -M -z "$mb" "$head" >"$tmp" || { rm -f "$tmp"; die "git diff $mb $head failed"; }
   while IFS=$'\t' read -r -d '' a d path; do
+    if [[ -z $path ]]; then
+      IFS= read -r -d '' path || true
+      IFS= read -r -d '' path || true
+    fi
     if [[ $a == - || $path =~ $tests_re || $path =~ $generated_re ]]; then
       skipped=$((skipped + 1))
+      ((skipped > 50)) || left=$(jq -c --arg f "$path" '. + [$f]' <<<"$left")
       continue
     fi
     lines=$((lines + a + d))
     files=$((files + 1))
   done <"$tmp"
   if ((${#risk_res[@]})); then
-    git diff --name-only --no-renames -z "$mb" "$head" >"$tmp" || { rm -f "$tmp"; die "git diff $mb $head failed"; }
+    git diff --name-only -M -z "$mb" "$head" >"$tmp" || { rm -f "$tmp"; die "git diff $mb $head failed"; }
     while IFS= read -r -d '' name; do
       for re in "${risk_res[@]}"; do
         if grep -Eq -- "$re" <<<"$name"; then
@@ -115,8 +125,9 @@ count_json() {
   fi
   rm -f "$tmp"
   jq -cn --argjson lines "$lines" --argjson files "$files" --argjson skipped "$skipped" --argjson limit "$limit" \
-    --argjson risk "$hits" --arg base "$base" --arg head "$(git rev-parse --short "$head")" \
-    '{lines: $lines, files: $files, skipped: $skipped, limit: $limit, small: ($lines < $limit), risk: $risk, base: $base, head: $head}'
+    --argjson risk "$hits" --argjson left "$left" --arg base "$base" --arg head "$(git rev-parse --short "$head")" \
+    '{lines: $lines, files: $files, skipped: $skipped, not_counted: $left, limit: $limit, small: ($lines < $limit), risk: $risk,
+      base: $base, head: $head}'
 }
 
 need_task() {
@@ -187,6 +198,12 @@ case $cmd in
     [[ -n ${reason//[[:space:]]/} ]] || die "give the reason in one line"
     need_task
     how=$([[ $cmd == look1 ]] && echo "look 1" || echo move)
+    if [[ $cmd == look1 && -r $task_dir/lane.json && -r $task_dir/steps.tsv ]]; then
+      ended=$(awk -F'\t' '$2 == 10 { t = $1 } END { print t + 0 }' "$task_dir/steps.tsv")
+      if (($(jq -r '.at // 0' "$task_dir/lane.json") < ended)); then
+        mv "$task_dir/lane.json" "$task_dir/lane-$ended.json"
+      fi
+    fi
     if [[ $lane == quick && $by != user ]]; then
       read_settings "$build"
       if [[ -z $quick_on ]]; then
@@ -222,6 +239,9 @@ case $cmd in
     lines=$(jq -r .lines <<<"$res") files=$(jq -r .files <<<"$res") skipped=$(jq -r .skipped <<<"$res")
     risk=$(jq -r '.risk | map("\(.file) (\(.re))") | join(", ")' <<<"$res")
     facts="$lines lines in $files files (limit $limit), $skipped test, generated or binary files not counted"
+    if ((skipped)); then
+      echo "dispatch-lane: not counted: $(jq -r '(.not_counted[:20] | join(", ")) + (if .skipped > 20 then " and \(.skipped - 20) more" else "" end)' <<<"$res"). When one of them is product code, add its lines yourself (references/lanes.md)."
+    fi
     if [[ $old == quick && -n $risk ]]; then
       echo "dispatch-lane: look 2: $facts. Risk path: $risk."
       set_lane "look 2" standard "look 2: risk path $risk" pane

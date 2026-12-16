@@ -78,7 +78,7 @@ Manual Test is not a type. A UI pane moves itself into the "Manual Test" tab whe
 - a bug or feature type on an owner branch: `--on <branch>` (it must be on origin, and no other worktree may hold it).
 - monitor, retro, init: `--no-worktree` (default for these types).
 - `--plan` or `--no-plan`: only when the user asks. Without them, the pane decides by the rules of `references/planning.md`.
-- `--lane quick|standard|deep` (bug and feature types): only when the user asks for a lane ("quick fix", "standard", "the full pipeline"). Without it, the pane sorts the task itself (`references/lanes.md`). Never pick a lane for the user.
+- `--lane quick|standard|deep` (bug and feature types): only when the user names a lane ("quick lane", "deep lane", `--lane`). The words "quick fix" in a task text are not a lane. Without the flag, the pane sorts the task itself (`references/lanes.md`). Never pick a lane for the user.
 
 ## 4. Write the prompt and start the pane
 

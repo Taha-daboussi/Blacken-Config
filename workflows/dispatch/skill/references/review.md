@@ -39,7 +39,7 @@ This is the only merge rule of the task. Steps 8.1 and 10.1 of `references/pipel
 
 ## Step 1: Find
 
-**Depth gate.** Count the changed lines without tests and generated files (`git diff --stat`; for a bug or feature task, `dispatch-lane look2` gave the count in step 5), and check the risk areas: money, auth and roles, account boundaries, jobs and schedules, migrations, CI and build files, secrets, message sending.
+**Depth gate.** Count the changed lines without tests and generated files (`git diff --stat`; for a bug or feature task, use the count of `dispatch-lane look2` from step 5, plus the lines of each product file that it did not count), and check the risk areas: money, auth and roles, account boundaries, jobs and schedules, migrations, CI and build files, secrets, message sending.
 
 | Diff | Finders |
 |---|---|

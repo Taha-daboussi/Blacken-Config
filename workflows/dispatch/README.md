@@ -19,9 +19,9 @@ The pane sorts each bug and feature task into one lane (`skill/references/lanes.
 
 | Lane | When | What is different |
 |---|---|---|
-| quick | the task is small (less than 150 changed lines), clear, and in no risk area | no investigator, no plan, no `/simplify`, finder A only, no final check, no UI e2e (the repro and the manual test are the UI checks) |
+| quick | the repo uses the quick lane, and the task is small (less than 150 changed lines), clear, and in no risk area | no wait at the task start check, no investigator, no plan, no `/simplify`, finder A only, no final check, no UI e2e (the repro and the manual test are the UI checks), no merge of `main` at step 8.1 |
 | standard | each other task | every step, without the plan step |
-| deep | a plan rule is true: a new screen, a migration, a money path, a removed gate, 2 or more issues, or an open decision on a task that is not small | every step |
+| deep | a plan rule is true: a new screen, a migration, a money path, a removed gate, 2 or more issues, or an open decision (in a repo that uses the quick lane: only on a task that is not small) | every step |
 
 - The quick lane is off until the section "Lanes" in `build.md` of a repo says `quick: on`. Without that line, a small task runs the standard lane. You can still ask for the quick lane for one task.
 - Look 1: the pane picks the lane at intake and shows it in the start message. You change it with one word, or you start the task with `dispatch --lane quick|standard|deep`.

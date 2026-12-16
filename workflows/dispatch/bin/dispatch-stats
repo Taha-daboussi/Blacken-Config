@@ -214,7 +214,7 @@ def save(task_dir, t):
     path = os.path.join(task_dir, SAVED)
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
-        json.dump(dict(t, saved=int(time.time())), f, indent=1)
+        json.dump(dict({k: v for k, v in t.items() if k != "lane"}, saved=int(time.time())), f, indent=1)
     os.replace(tmp, path)
     return path
 
@@ -462,10 +462,12 @@ def main():
                 continue
             if t:
                 tasks[name] = t
-    for e in bad:
-        print(f"dispatch-stats: skipped a task: {e}", file=sys.stderr)
     if not tasks:
         die(bad[0] if bad else f"no task folder with steps.tsv matches {a.filter!r} in {root}")
+    if bad and a.md:
+        die(f"--md needs one task, and a matching task folder has a bad steps.tsv: {bad[0]}")
+    for e in bad:
+        print(f"dispatch-stats: skipped a task: {e}", file=sys.stderr)
     if a.save:
         done = 0
         for name, t in tasks.items():
