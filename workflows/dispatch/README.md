@@ -3,7 +3,7 @@
 A Claude Code workflow for herdr (or tmux). One dispatcher session takes each task (an issue, a PR, review comments, an error, a "watch the logs" job) and starts one Claude pane for it in the right herdr tab, or in a window of the tmux session `dispatch` outside herdr, with its own git worktree. That pane runs the whole pipeline with role sub-agents, each with a fixed model:
 
 ```
-1 intake -> 2 plan + probes + grill (only for big tasks) -> 3 expected result (written before the code)
+1 intake + sort (quick, standard or deep lane) -> 2 plan + probes + grill (deep lane only) -> 3 expected result (written before the code)
 -> 4 build -> 5 simplify, gate, scoped tests -> 6 review (merge main, finders A-D, the team review tool)
 -> 7 e2e (backend run, or UI runner + text diff + fresh judge) -> 8 draft PR + CI tests
 -> 9 manual test (UI changes only) -> 10 ready, merge, done, learn from misses, close
@@ -12,6 +12,22 @@ A Claude Code workflow for herdr (or tmux). One dispatcher session takes each ta
 The Claude status line shows the step of each pane (`⚙ dispatch 6/10 review`), and `⏳` with one ping (`claude-tg`, when installed) when the pane waits for you.
 
 When a person finds a problem after a step said "done" (a review comment, a UI note, a bug in the manual test), a retro finds which step missed it and why, proposes the strongest fix for that class (a check that always runs, a pipeline change, or a project rule), and proves it on the old commit with an eval case.
+
+## Lanes
+
+The pane sorts each bug and feature task into one lane (`skill/references/lanes.md`). The lane says how deep the task runs.
+
+| Lane | When | What is different |
+|---|---|---|
+| quick | the task is small (less than 150 changed lines), clear, and in no risk area | no investigator, no plan, no `/simplify`, finder A only, no final check, no UI e2e (the repro and the manual test are the UI checks) |
+| standard | each other task | every step, without the plan step |
+| deep | a plan rule is true: a new screen, a migration, a money path, a removed gate, 2 or more issues, or an open decision on a task that is not small | every step |
+
+- The quick lane is off until the section "Lanes" in `build.md` of a repo says `quick: on`. Without that line, a small task runs the standard lane. You can still ask for the quick lane for one task.
+- Look 1: the pane picks the lane at intake and shows it in the start message. You change it with one word, or you start the task with `dispatch --lane quick|standard|deep`.
+- Look 2: after the build, `dispatch-lane look2` counts the real diff. A quick task with 150 lines or more, or with a risk path, becomes a standard task. The pane moves a task only to a deeper lane.
+- The same section changes the quick lane of the repo: `quick finders: A, C`, `quick e2e: full`, and `risk paths` lines.
+- `dispatch-stats --steps` shows the busy time, the wait and the cost per lane.
 
 ## Agents, models and effort
 
@@ -49,13 +65,14 @@ The "Models" section of the `BLACKFILE` of a project can override these values. 
 
 - `skill/` goes to `~/.claude/skills/dispatch` (symlink)
   - `SKILL.md`: the dispatcher
-  - `references/`: the pane steps (`pipeline.md`), `investigate.md`, `planning.md`, `review.md`, `e2e-ui.md`, `e2e-backend.md`, `ui-rules.md`, `feedback.md`, `retro.md`, `init.md`, `coding-principles.md`
+  - `references/`: the pane steps (`pipeline.md`), `lanes.md`, `investigate.md`, `planning.md`, `review.md`, `e2e-ui.md`, `e2e-backend.md`, `ui-rules.md`, `feedback.md`, `retro.md`, `init.md`, `coding-principles.md`
   - `templates/`: `BLACKFILE.md`, `expected.md`, `miss.md`, `eval.md`
 - `agents/` go to `~/.claude/agents` (symlinks; keep them in user scope: Claude Code skips the frontmatter hooks of an agent in a project folder that is not trusted, so the `expected.md` guard would not run): `dispatch-investigator`, `dispatch-planner`, `dispatch-prober`, `dispatch-challenger`, `dispatch-critic`, `dispatch-spec`, `dispatch-builder`, `dispatch-reviewer`, `dispatch-e2e-backend`, `dispatch-e2e-ui`, `dispatch-ui-judge`, `dispatch-feedback`, `dispatch-retro`, `dispatch-knowledge-critic`
 - `skills/`: `grilling`, `domain-modeling`, `grill-with-docs`, vendored from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, commit `abeeaf9`)
 - `bin/` goes to `~/.local/bin` (symlinks)
   - `dispatch`: makes the worktree and the task folder, picks or makes the tab, and starts `claude` with the prompt
   - `dispatch-step`: records the step of a pane (footer, herdr label or tmux window option, step log, ping on wait); in herdr, at step 9 `manual-test` it moves the pane to the Manual Test tab
+  - `dispatch-lane`: records the lane of a task (`lane.json`, the label `dispatch.lane`) and counts the real diff of the branch for look 2 (no model)
   - `dispatch-pick-tab`: picks the tab with room for the next pane of a type (`UI Bugs`, `UI Bugs 2`, ...)
   - `dispatch-title`: sets the pane title of the calling task pane (step 8 adds the PR number)
   - `dispatch-move-tab`: moves the calling herdr pane to another tab of its space; the program keeps running
@@ -76,7 +93,7 @@ The "Models" section of the `BLACKFILE` of a project can override these values. 
   - `dispatch-guard-expected`: the hook that stops the builder from editing `expected.md`
   - `dispatch-guard-comments`: the hook that stops the builder from adding a code comment line (directives such as `//go:`, `eslint-disable` or `# noqa` pass; a delete passes)
   - `dispatch-close`: closes the pane of a dispatch task when it is done, then saves its `stats.json` (`dispatch-stats --save`)
-  - `dispatch-stats`: the time, tokens and cost per step of one task (wall, wait, busy, idle, active, sub-agents, browser, new input, cache read, output, cost $; idle = the step is open, nothing runs, and the pane does not wait for the user), from `steps.tsv` and the Claude session logs of the pane and its sub-agents. `--steps` ranks the steps and the sub-agent roles by cost (`--by time`: by busy time) over the closed tasks of the repo. `--save` writes `stats.json` in the task folder, so the numbers stay after Claude Code deletes old session logs; run it in a repo to save its old closed tasks.
+  - `dispatch-stats`: the time, tokens and cost per step of one task (wall, wait, busy, idle, active, sub-agents, browser, new input, cache read, output, cost $; idle = the step is open, nothing runs, and the pane does not wait for the user), from `steps.tsv` and the Claude session logs of the pane and its sub-agents. `--steps` ranks the steps and the sub-agent roles by cost (`--by time`: by busy time) over the closed tasks of the repo. `--save` writes `stats.json` in the task folder, so the numbers stay after Claude Code deletes old session logs; run it in a repo to save its old closed tasks. The table has a lane column, and `--steps` adds the numbers per lane. A task folder with a bad `steps.tsv` row is skipped with a message; the other tasks still show.
 - `statusline/dispatch-segment.sh` goes to `~/.local/bin/dispatch-statusline`: the footer part
 - `hooks/dispatch-main.sh` goes to `~/.claude/hooks`. Optional `SessionStart` hook: it tells each herdr session that `dispatch` did not start that it is the dispatcher.
 

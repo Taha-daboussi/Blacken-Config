@@ -42,3 +42,16 @@ The `ccc` finder (same meaning, not same text) is optional. With its default mod
 
 - Overrides of the default model of a role, for example `reviewer: opus only`.
 - UI part paths and logic part paths (`references/pipeline.md`, "UI part and logic part"), when the split is not clear from the change, for example `UI: templates/, *_screen.go; logic: internal/trade/, internal/store/`.
+
+## Lanes
+
+- none
+
+Settings of the quick lane for this repo (`references/lanes.md`). `none` means: the quick lane is off. To turn it on, put these lines in place of the `none` line (`dispatch-lane` reads each line that starts with `- ` in this section, and stops at a line that it does not know):
+
+| Line | Meaning |
+|---|---|
+| `- quick: on` | this repo uses the quick lane (default: off) |
+| `- quick finders: A, C` | the finders of the quick lane (default: A) |
+| `- quick e2e: full` | the UI e2e runs in the quick lane (default: no UI e2e) |
+| ``- risk paths: `<path ERE>` `` | a changed file that matches is a risk area for the sorter; one line for each pattern (POSIX ERE) |

@@ -7,6 +7,7 @@ At the end of step 1, before any other work, the pane explains the task to the u
 ──────────────────────────────────────────────────────────
 TASK       <what the task asks, in one line>
 DONE WHEN  <the visible sign that the task is done>
+LANE       <quick | standard | deep>: <the reason in a few words>. Reply quick, standard or deep to change it.
 CHECK      Which line is the problem?
            1 <short sentence>
            2 <short sentence>
@@ -23,6 +24,9 @@ WHY (one real case)
 NOT SURE YET
   <each fact that the issue does not give>
 
+ALSO SEEN (not in this task)
+  <each second problem that you saw, one line each, with the word that adds it to the task>
+
 WORDS
   <each project name and business word> = <meaning in one line>
 
@@ -35,5 +39,7 @@ The research says that "Is this clear?" does not work: people say yes when they 
 
 - Write 3 short sentences. One is the real problem. The two others are near but wrong: a common mix-up, the symptom in place of the cause, or the wrong part of the app. Never a silly one.
 - Put the real problem in a random place: run `shuf -i 1-3 -n 1` and put it at that number.
+- The `LANE` line comes from `dispatch-lane look1` (`references/lanes.md`). Leave out "ALSO SEEN" when you saw nothing.
+- In the quick lane, do not wait for the answer: start the next step at once, and answer the check when the user replies.
 - The right answer: write "Right." and start the next step.
 - A wrong answer: give the right line and the one fact that makes it right, in 1 to 2 lines. Then start the next step.

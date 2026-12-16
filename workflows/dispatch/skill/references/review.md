@@ -39,10 +39,11 @@ This is the only merge rule of the task. Steps 8.1 and 10.1 of `references/pipel
 
 ## Step 1: Find
 
-**Depth gate.** Count the changed lines without tests and generated files (`git diff --stat`), and check the risk areas: money, auth and roles, account boundaries, jobs and schedules, migrations, CI and build files, secrets, message sending.
+**Depth gate.** Count the changed lines without tests and generated files (`git diff --stat`; for a bug or feature task, `dispatch-lane look2` gave the count in step 5), and check the risk areas: money, auth and roles, account boundaries, jobs and schedules, migrations, CI and build files, secrets, message sending.
 
 | Diff | Finders |
 |---|---|
+| A task in the quick lane (`references/lanes.md`) | A, plus each finder of `quick finders` in "Lanes" of `build.md` |
 | Under 150 lines and no risk area | A and C |
 | A risk area, or 150 lines or more | A, B, C and D |
 
@@ -93,6 +94,7 @@ A reopened finding: stop, `dispatch-step 6 review --wait "same root again"`, and
 
 No extra full review runs before ready (`REVIEW.md` section 4).
 
+- **A task in the quick lane** (`references/lanes.md`): no final check. Go on with step 7.
 - **BLACKFILE.md names a team review tool** (for example `.claude/skills/merge-blockers`): start one `dispatch-reviewer` with role `final check, team tool`, one time for each task, in a fresh context, on the full range `origin/<default>...HEAD`. Tell it to read the tool's `SKILL.md` from the repo at `origin/<default>` and follow it as a review of this branch against `origin/<default>`, read-only, with the scoped tests of BLACKFILE.md in place of a full test run. This is the same check that the team runs on the PR. When the task folder has `handoff.md`, also give it the path, and tell it to read only the "Decisions" part. A decision of the user there is not a finding by itself.
 - **No team tool:** no final check. Go on with step 7.
 
