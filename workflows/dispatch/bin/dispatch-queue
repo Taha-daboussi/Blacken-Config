@@ -50,6 +50,7 @@ drain() {
           (if .pr != "" then "--pr", .pr else empty end),
           (if .no_wt != "" then "--no-worktree" else empty end),
           (if .plan != "" then .plan else empty end),
+          (if (.lane // "") != "" then "--lane", .lane else empty end),
           (if .repo != "" then "--repo", .repo else empty end),
           (if .space != "" then "--space", .space else empty end),
           "--runner", .runner
