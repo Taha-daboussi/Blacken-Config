@@ -61,7 +61,7 @@ Write `misses/<id>.md` in the form of `templates/miss.md`, and `evals/<id>.md` i
    - `input missing`: the step did not get what it needed (the spec, the newer main, the callers, the real data, the other screens of the family, its BLACKFILE chunk).
    - `rule missing`: the step had no rule for it (a team convention, a design token, a form in use, a hot spot).
    - `method wrong`: the step had the input and the rule, but its method did not find it (the reviewer read only the diff; the judge did not compare the emoji; the runner tested another screen).
-   - `step did not run`: skipped, timed out, no env.
+   - `step did not run`: skipped, timed out, no env, or the quick lane does not run it (`lane.json` in the task folder). For the quick lane, the mitigation is a change of `references/lanes.md`: a sorter rule, or a check that the lane keeps.
    - `scope wrong`: outside the task, or the spec was not clear.
 4. **The mitigation.** The strongest kind on the ladder that fits this class of problem, not only this one case. Write the exact change: the file, the section, and the new line or the diff. Write the scope (below). Do not edit any live file.
 5. **The area.** The paths or packages of the miss (for example `internal/dca`, `templates/`). The ledger line gets them, so later tasks in that area find the miss.

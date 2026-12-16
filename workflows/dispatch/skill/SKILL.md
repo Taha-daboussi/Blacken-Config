@@ -15,10 +15,10 @@ Check where you run: `hc get "$HC_TERMINAL_ID" | jq -r '.labels.where'` prints `
 
 ## The pipeline in one pane
 
-Each bug, feature, review, or feedback task runs in one pane, from intake to done. The pane is the orchestrator. Sub-agents with fixed models do each role (`<config>/agents/dispatch-*.md`). At intake, the investigator studies each bug or feature from every side, and makes the repro of a bug. The planner proves its facts with probes that Sonnet runs. Sonnet builds; Opus builds only a bug with no plan and a money-path change. The footer (the Claude status line) shows the step, for example `dispatch 6/10 review`, and `⏳` when the pane waits for the user, who also gets one ping. The pane steps are in `references/pipeline.md`.
+Each bug, feature, review, or feedback task runs in one pane, from intake to done. The pane is the orchestrator. Sub-agents with fixed models do each role (`<config>/agents/dispatch-*.md`). At intake, the investigator studies each bug or feature from every side, and makes the repro of a bug. The planner proves its facts with probes that Sonnet runs. Sonnet builds; Opus builds only a bug with no plan and a money-path change. The footer (the Claude status line) shows the step, for example `dispatch 6/10 review`, and `⏳` when the pane waits for the user, who also gets one ping. The pane steps are in `references/pipeline.md`. The pane sorts each bug and feature task into a lane (`references/lanes.md`): a small and clear task with no risk area runs the quick lane (no investigator, no plan, finder A only, no UI e2e), a task with a plan rule runs the deep lane, and each other task runs the standard lane.
 
 ```
-1 intake + investigate (logs, data, memory, library, similar products, repro) -> 2 plan + grill (size rules) -> 3 expected (before code) -> 4 build -> 5 simplify, gate, tests
+1 intake + sort + investigate (logs, data, memory, library, similar products, repro) -> 2 plan + grill (deep lane) -> 3 expected (before code) -> 4 build -> 5 simplify, gate, tests
 -> 6 review (merge main, finders A-D, team tool) -> 7 e2e (backend, UI) -> 8 draft PR + CI tests
 -> 9 manual test (UI changes only) -> 10 ready, merge, done, learn, close
 ```
@@ -77,7 +77,8 @@ Manual Test is not a type. A UI pane moves itself into the "Manual Test" tab whe
 - review or feedback: `--pr <number>`. The worktree checks out the PR branch. For a PR of another repo, pass `--repo <local path>` or ask.
 - a bug or feature type on an owner branch: `--on <branch>` (it must be on origin, and no other worktree may hold it).
 - monitor, retro, init: `--no-worktree` (default for these types).
-- `--plan` or `--no-plan`: only when the user asks. Without them, the pane decides by the size rules (`references/planning.md`).
+- `--plan` or `--no-plan`: only when the user asks. Without them, the pane decides by the rules of `references/planning.md`.
+- `--lane quick|standard|deep` (bug and feature types): only when the user names a lane ("quick lane", "deep lane", `--lane`). The words "quick fix" in a task text are not a lane. Without the flag, the pane sorts the task itself (`references/lanes.md`). Never pick a lane for the user.
 
 ## 4. Write the prompt and start the pane
 

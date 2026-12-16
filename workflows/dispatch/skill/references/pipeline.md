@@ -14,6 +14,7 @@ You are the task pane of one dispatch task. You own the task from intake to done
 ## Rules for the whole task
 
 - **BLACKFILE.md** is the index of the project files. Its path is in your prompt. Read it first. It and its chunks win over this file where they differ. No BLACKFILE.md: stop and tell the user to run `dispatch --type init`.
+- **Lanes.** A bug or feature task runs in one lane: quick, standard, or deep (`references/lanes.md`). Step 1.3a picks it. The steps below are written for the standard lane and the deep lane. In the quick lane, read the table "The quick lane" of that file before each step: it says what does not run and what changes.
 - **Chunks.** Each step below has a "Reads" line: read those chunks (next to the index) before the step, and each `custom/` file whose "Read before" row in the index matches the work. Read a chunk one time per task; read it again only after you change it.
 - **Missing parts.** A section that is missing or says `none` means: use the default of "Defaults" below. A chunk file that is missing: tell the user one time ("run `dispatch --type init` to add `<chunk>`") and use the defaults.
 - **The state.** At the start of each step, run `dispatch-step <n> <label>`. When you wait for the user, run `dispatch-step <n> <label> --wait "<one line: what you need>"`. It updates the footer and pings the user one time. When the user answers, run `dispatch-step <n> <label>` again.
@@ -43,7 +44,7 @@ You are the task pane of one dispatch task. You own the task from intake to done
 | 1, 2 | `dispatch-prober` | sonnet | `test-env.md` | `probes/`, `probe-run.md`, `intake-probe-run.md` |
 | 2 | `dispatch-critic` | opus | `build.md`, `test-env.md`, `design.md` (UI) | `critic.md` |
 | 3 | `dispatch-spec` | sonnet | `design.md` (UI), `test-env.md` | `expected.md` |
-| 4, fixes | `dispatch-builder` | sonnet; opus (pass `model: "opus"`) only for the cases of "Builder model" below | `build.md`, `design.md` (UI part) | commits |
+| 4, fixes | `dispatch-builder` | sonnet; opus (pass `model: "opus"`) only for the cases of "Builder model" below | `build.md`, `design.md` (UI part), `test-env.md` (quick lane) | commits |
 | 6 | `dispatch-reviewer` | opus (finders, final check), sonnet (run check, re-review) | `review.md`, `build.md` | `review/*.md` |
 | 7 | `dispatch-e2e-backend` | sonnet | `test-env.md` | `e2e-backend.md`, `evidence/` |
 | 7 | `dispatch-e2e-ui` | sonnet | `test-env.md`, `design.md` | `shots/<side>/` |
@@ -65,7 +66,7 @@ The UI part is always Sonnet. Write the model of each builder and the reason in 
 
 ## The task folder and the state
 
-- Task folder: `~/.local/share/dispatch/<repo>-<slug>/` (the `dispatch` script makes it and puts the path in your prompt). It holds `task.md`, `handoff.md`, `investigation.md`, `intake-probes.md`, `repro.md`, `probes.md`, `probes/`, `probe-run.md`, `plan.md`, `questions.md`, `challenge.md`, `critic.md`, `expected.md`, `report.md`, `review/`, `shots/before/`, `shots/after/`, `judge/`, `evidence/`.
+- Task folder: `~/.local/share/dispatch/<repo>-<slug>/` (the `dispatch` script makes it and puts the path in your prompt). It holds `task.md`, `lane.json`, `handoff.md`, `investigation.md`, `intake-probes.md`, `repro.md`, `probes.md`, `probes/`, `probe-run.md`, `plan.md`, `questions.md`, `challenge.md`, `critic.md`, `expected.md`, `report.md`, `review/`, `shots/before/`, `shots/after/`, `judge/`, `evidence/`.
 - `handoff.md` is the short memory of the task for the doers and for a resume ("Handoff" above). `report.md` is the record of the task: the time log, the step results, the review findings, the e2e results, and the bugs that the user found. The test message and the PR body copy from it.
 - Per-repo learn files, next to the index: `misses.md`, `misses/`, `evals/`.
 
@@ -84,6 +85,7 @@ When a section is missing or says `none`:
 | Tests (`build.md`) | no scoped tests and no CI trigger: write "no tests" in `report.md` and in the PR body |
 | File rules (`build.md`) | test edits and Markdown edits: ask first |
 | Models (`build.md`) | the defaults of the table above |
+| Lanes (`build.md`) | the quick lane is off for the repo: you sort each task into the standard or the deep lane, and only the user's word gives the quick lane for one task (`references/lanes.md`) |
 | Logs and data (`test-env.md`) | the investigator reads only the test env and writes "no log or data source in BLACKFILE.md" under "Unknown" of `investigation.md` |
 | Where the branch runs (`test-env.md`) | no env for a kind: "e2e not run: no env" for that kind (step 7) |
 | Money path (`test-env.md`) | a sub-agent runs no step that signs or pays and marks it NOT RUN; the pane asks the user before any such step |
@@ -99,16 +101,17 @@ When a section is missing or says `none`:
 
 ## Step 1: Intake
 
-`dispatch-step 1 intake` · Reads: `issues.md`; for a bug or feature task also `test-env.md`, `build.md`, `design.md` (UI)
+`dispatch-step 1 intake` · Reads: `issues.md`; for a bug or feature task also `test-env.md`, `build.md`, `design.md` (UI), and "Hot spots" of `review.md`
 
 1. Read the index, the task in your prompt, and the issue (the tool of "Issue tracker"). Read its comments too.
 2. Misses of the area: in `misses.md` next to the index (when it exists), read the lines whose area matches the paths that this task touches (`rg -n '<path>' <misses.md>`) and the last 5 lines. When `dispatch-step 1` lists approved changes that are not live, a ledger `yes` of those ids is not in force: write them in `task.md` as "not live", give the step that they cover the rule text from the miss file, and tell the user in one line for each (id, branch, merges clean).
 3. Write `task.md`: the task word for word, the issue key and link, the spec links, the kind (bug or feature, UI or BE, from the task type), the BLACKFILE.md path, the worktree, the branch, and the misses of the area.
-4. Investigate (bug and feature tasks only): follow `references/investigate.md`. Start `dispatch-investigator` with the task folder, the worktree, `<main>`, the mode (`bug` or `feature`), and the chunk paths. Run its probes with `dispatch-prober`. For a bug, the result is `repro.md`, or no repro after 3 rounds: then stop and ask the user ("The repro" in `references/investigate.md`). Write the result in `handoff.md` "Log".
-5. Decide the plan step with the size rules of `references/planning.md`, unless the prompt says `--plan` or `--no-plan`. Write the reason in `report.md`.
-6. Task start: explain the task to the user in the form of `<skill>/templates/start.md`. Run `dispatch-step 1 intake --wait "task start check for <issue key>"` and wait for the answer to the check. Then continue. Skip this on a resume.
+3a. Sort (bug and feature tasks only): pick the lane with "Look 1" of `references/lanes.md`, and record it with `dispatch-lane look1`. Write the lane and the reason in `task.md` and `report.md`. For a quick bug, also write in `task.md` the cause that you named (file and line) and the way to show the symptom.
+4. Investigate (bug and feature tasks only; not in the quick lane): follow `references/investigate.md`. Start `dispatch-investigator` with the task folder, the worktree, `<main>`, the mode (`bug` or `feature`), and the chunk paths. Run its probes with `dispatch-prober`. For a bug, the result is `repro.md`, or no repro after 3 rounds: then stop and ask the user ("The repro" in `references/investigate.md`). Write the result in `handoff.md` "Log".
+5. Plan step: read "When to plan" in `references/planning.md` again with `investigation.md`. When a rule is true now, the lane is not deep, and the prompt has no `--no-plan` and no `Lane flag`: run `dispatch-lane move deep "<the rule>"`. The plan step runs only in the deep lane (`--plan` in the prompt means deep, `--no-plan` means not deep). Write the reason in `report.md`.
+6. Task start: explain the task to the user in the form of `<skill>/templates/start.md`. Run `dispatch-step 1 intake --wait "task start check for <issue key>"` and wait for the answer to the check. Then continue. In the quick lane, send the message and continue at once, with no `--wait`; answer the check when the user replies. Skip this on a resume.
 
-## Step 2: Plan and grill (only by the size rules)
+## Step 2: Plan and grill (only in the deep lane)
 
 `dispatch-step 2 plan` · Reads: `build.md`, `test-env.md`, `design.md` (UI)
 
@@ -139,18 +142,20 @@ Start `dispatch-builder` with the task folder, the worktree, the mode (`bug` or 
 
 The repro is the first proof of the fix: after the fix, the same command must pass. The PR body lists it under "Verification".
 
+**Quick lane.** Tell the builder "lane quick". When the task folder has no `repro.md` (step 1.4 did not run), it makes the repro itself, runs it 2 times on the code before the fix (both runs must show the symptom of the issue), and saves `repro.md`. When `repro.md` exists (the user asked for the quick lane after step 1.4), the two items above apply. In both cases the builder runs the repro again after the fix. For a UI change (bug or feature) the builder also saves `shots/before/<n>.png` (the code before the change) and `shots/after/<n>.png` of each changed screen: the PR body and the test message use them. Step 4 of "The quick lane" in `references/lanes.md` says who holds the UI env for these runs. When the builder returns no repro after 3 tries, a cause that is not at the place that `task.md` names, or a fix that needs a file of a risk area, the task becomes a standard task (`references/lanes.md`).
+
 Each builder commits on the branch. A question from it: ask the user, then send the answer back. When it stops with a disagreement about `expected.md`, check the source that it names. When the source agrees with the builder, start `dispatch-spec` again to correct that line. When it does not, the builder follows `expected.md`.
 
 ## Step 5: Simplify, gate, tests
 
 `dispatch-step 5 simplify` · Reads: `build.md` ("Gate", "Rule scan", "Tests", "Mutation")
 
-1. Run `/simplify` one time on the files that the branch changed (`git diff --name-only origin/<default>...HEAD`). Follow section 8 of `references/coding-principles.md` for what to decline.
+1. Run `/simplify` one time on the files that the branch changed (`git diff --name-only origin/<default>...HEAD`). Follow section 8 of `references/coding-principles.md` for what to decline. Not in the quick lane.
 2. Run the anti-slop lint when BLACKFILE.md names it, on the changed files only.
 3. Run the "Gate" command. Then `dispatch-rule-scan` (the "Rule scan" lines of `build.md`, on the diff of the branch). Then the scoped tests of "Tests". Each one that says `none` is skipped (Defaults).
 3a. When `build.md` has a "Mutation" section and the branch matches it, run it after the tests and write `review/mutants.md`. A survivor is not a fix round: finder A gets it in step 6.
 4. A red gate, a rule-scan hit, or a red test: send it to `dispatch-builder` as a fix round ("Fix rounds"). A rule-scan hit that the user allowed for this task (a line under "Decisions" in `handoff.md`, for example "edit README.md") is not a fix round: write it in `report.md`. Then run the gate and the tests again.
-5. Commit the simplify edits. Push the branch (`git push -u origin <branch>`), and check that `git rev-parse origin/<branch>` equals `HEAD`.
+5. Commit the simplify edits. Then look 2 (bug and feature tasks only): run `dispatch-lane look2` and follow "Look 2" of `references/lanes.md`. A quick task that becomes standard here: do item 1 now, then item 3 again, and commit. Then push the branch (`git push -u origin <branch>`), and check that `git rev-parse origin/<branch>` equals `HEAD`.
 
 ## Step 6: Review
 
@@ -163,7 +168,7 @@ Follow `references/review.md`. It merges the newest `origin/<default>` first, ru
 `dispatch-step 7 e2e` · Reads: `test-env.md`
 
 - Kind `backend` or `both`: follow `references/e2e-backend.md`.
-- Kind `UI` or `both`: follow `references/e2e-ui.md`.
+- Kind `UI` or `both`: follow `references/e2e-ui.md`. Not in the quick lane, unless "Lanes" of `build.md` says `quick e2e: full` (`references/lanes.md`, step 7): there the proof comes from step 4, and step 9 is the UI check.
 - When "Where the branch runs" has no env for that kind, write "e2e not run: no env" in `report.md` and in the PR body. A UI change then still gets step 9. A backend change with no env goes on with the review and the tests only, and the PR body says that no e2e ran.
 
 **A fail:** write it in the "Bugs found in E2E" list of `report.md` with the round, the step, what broke, and the cause (`code`, `expected`, `env`).
@@ -175,7 +180,7 @@ Follow `references/review.md`. It merges the newest `origin/<default>` first, ru
 
 `dispatch-step 8 pr` · Reads: `ship.md` ("PR rules"), `issues.md`, `build.md` ("Tests")
 
-1. Newest main: step 0 of `references/review.md`, with items 4 and 5 for the new `main` commits since step 6.
+1. Newest main: step 0 of `references/review.md`, with items 4 and 5 for the new `main` commits since step 6. Not in the quick lane.
 2. Push. Open a draft PR with `gh pr create --draft`. Follow "PR rules" and the repo PR template when it exists. The body has: Summary, Why, the e2e steps and results from `report.md`, the review result, the test result, what is not tested, and "Risks against main": one line for each `R` line of `plan.md` with what goes wrong, when, the cost, what `main` does, and its state (removed by <commit>, or accepted by the user on <date>). Write the body to `pr-body.md` in the task folder first and run `dispatch-pr-risks <task folder>`; after each later edit of the body, run `dispatch-pr-risks <task folder> <PR>`. Each id that it prints goes into the body before the next step.
    Then put the PR number in the pane title: `dispatch-title "#<PR> $DISPATCH_TITLE"`. Skip it when `$DISPATCH_TITLE` already starts with `#`.
 3. Do the "draft PR opens" steps of BLACKFILE.md (issue state, board card link).
@@ -203,7 +208,7 @@ A UI change is a change that a user can see: a screen, a message, a button, a te
 1. Newest main before ready (`main` can add a check while the PR waits for the manual test). Do this one time: step 0 of `references/review.md`, with items 4 and 5 for the new `main` commits since step 8. For a UI change, when the merge or a fix changes a file that draws a screen the user tested, send a new short test message with only those screens (step 9) and wait for a new OK; else go on with no new test.
 2. `gh pr ready <PR>` (skip it when the PR is not a draft). Do the ready steps of BLACKFILE.md (for example a shared preview branch).
 3. `gh pr checks <PR> --watch`. Wait for the test check of BLACKFILE.md. When it shows `skipping`, no test ran: run the command again. A red check is a P1 (step 8.4).
-4. Merge, unless BLACKFILE.md "Merge" says that the team or the user merges. All of these must be true at the same head: the review has no open P0 or P1, the e2e passed, the checks of 10.3 are green, step 10.1 ran, and a UI change has the user's OK of step 9. Right before the merge, run `git fetch origin`. When `main` moved and changed a file that the branch changes or calls, do step 10.1 again. Then run `gh pr merge <PR> --merge --match-head-commit <sha>` (the merge style of BLACKFILE.md when it names one; no `--delete-branch`, it fails in a worktree), and check that `gh pr view <PR> --json state` shows `MERGED`. Never skip a required approval or a branch rule, and never turn off a check.
+4. Merge, unless BLACKFILE.md "Merge" says that the team or the user merges. All of these must be true at the same head: the review has no open P0 or P1, the e2e passed (the quick lane: `references/lanes.md`, step 10), the checks of 10.3 are green, step 10.1 ran, and a UI change has the user's OK of step 9. Right before the merge, run `git fetch origin`. When `main` moved and changed a file that the branch changes or calls, do step 10.1 again. Then run `gh pr merge <PR> --merge --match-head-commit <sha>` (the merge style of BLACKFILE.md when it names one; no `--delete-branch`, it fails in a worktree), and check that `gh pr view <PR> --json state` shows `MERGED`. Never skip a required approval or a branch rule, and never turn off a check.
    A blocker (a red check, an open P0 or P1, a required approval, a refused merge), or a BLACKFILE.md line that the team or the user merges: do not merge. The PR stays ready. Tell the user in one line that it is ready, and why it did not merge.
 5. Issue state Done (BLACKFILE.md), with the comment it names. Run `dispatch-stats <slug> --md` for the time and token table. Boards.
 6. Team posts of BLACKFILE.md, when it names any.
@@ -217,6 +222,7 @@ A UI change is a change that a user can see: a screen, a message, a button, a te
 - The user reads fast and does not like long text. Use simple English (STE), short lines, and no filler. Start each line with the fact or the action.
 - Name each button and command exactly as the app shows it, emoji included.
 - Leave out each line that does not apply.
+- Quick lane with no UI e2e: write the E2E line as `**E2E** not run (quick lane). Repro: <the result after the fix; a feature: none>. Shots: <task folder>/shots/before and <task folder>/shots/after. Not checked: <the phone width, the other themes of design.md>.`
 
 ```
 🧪 Please start testing this: <issue key>, <one-line summary of all the changes>

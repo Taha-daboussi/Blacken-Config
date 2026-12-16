@@ -10,6 +10,7 @@ Usage:
   dispatch --type ui-bug|be-bug|ui-feature|be-feature|review|feedback|retro|monitor|init --name <slug> (--prompt <text> | --prompt-file <file>)
            [--title <pane title>]
            [--branch <new-branch> | --on <branch> | --pr <number> | --no-worktree] [--plan | --no-plan]
+           [--lane quick|standard|deep]
            [--repo <path>] [--space <id>] [--runner herdr|tmux] [--force]
 
   --type      ui-bug -> UI Bugs, be-bug -> BE Bugs, ui-feature -> UI Features, be-feature -> BE Features,
@@ -22,7 +23,9 @@ Usage:
   --on        worktree on an existing pushed branch (a bug or feature type on an owner branch)
   --pr        worktree on the head branch of that PR (review, feedback); detached for a PR from a fork
   --no-worktree  run in the repo's main checkout (default for monitor, retro, init)
-  --plan, --no-plan  force or skip the plan step (default: the size rules of references/planning.md)
+  --plan, --no-plan  force or skip the plan step (default: the rules of references/planning.md)
+  --lane      the lane that the user asks for (bug and feature types; default: the pane sorts the task,
+              references/lanes.md). --plan means the deep lane.
   --repo      repo path (default: the git repo of the current folder)
   --space     herdr space id (default: the space of the calling terminal)
   --runner    herdr (default in a herdr terminal or with --space) or tmux (default elsewhere). tmux puts
@@ -44,7 +47,7 @@ EOF
 
 die() { echo "dispatch: $*" >&2; exit 1; }
 
-type= name= title= prompt= prompt_file= branch= on= pr= no_wt= repo= space= plan= runner=${DISPATCH_RUNNER:-} session= force=
+type= name= title= prompt= prompt_file= branch= on= pr= no_wt= repo= space= plan= lane= runner=${DISPATCH_RUNNER:-} session= force=
 while (($#)); do
   case $1 in
     --type) type=$2; shift 2 ;;
@@ -58,6 +61,7 @@ while (($#)); do
     --no-worktree) no_wt=1; shift ;;
     --plan) plan=--plan; shift ;;
     --no-plan) plan=--no-plan; shift ;;
+    --lane) lane=$2; shift 2 ;;
     --repo) repo=$2; shift 2 ;;
     --space) space=$2; shift 2 ;;
     --runner) runner=$2; shift 2 ;;
@@ -83,6 +87,15 @@ case $type in
   *) usage ;;
 esac
 [[ $name =~ ^[a-z0-9_-]{1,28}$ ]] || die "--name must be 1-28 of a-z 0-9 - _"
+if [[ -n $lane ]]; then
+  [[ $lane =~ ^(quick|standard|deep)$ ]] || die "--lane must be quick, standard or deep"
+  case $type in
+    ui-bug|be-bug|ui-feature|be-feature) ;;
+    *) die "--lane is for bug and feature types, not $type" ;;
+  esac
+  [[ $plan != --plan || $lane == deep ]] || die "--plan means the deep lane; do not use it with --lane $lane"
+  [[ $plan != --no-plan || $lane != deep ]] || die "--no-plan means not deep; do not use it with --lane deep"
+fi
 title=${title//[$'\001'-$'\037'$'\177']/}
 case $type in
   monitor|retro|init) [[ -z $title ]] || die "--title is for task panes only, not $type" ;;
@@ -184,9 +197,9 @@ case $type in
           mkdir -p "$qdir"
           qfile=$qdir/$(date +%s%N)-$name.json
           jq -n --arg type "$type" --arg name "$name" --arg title "$title" --arg prompt "$prompt" --arg branch "$branch" \
-            --arg on "$on" --arg pr "$pr" --arg no_wt "$no_wt" --arg plan "$plan" --arg repo "${main_checkout:-}" \
+            --arg on "$on" --arg pr "$pr" --arg no_wt "$no_wt" --arg plan "$plan" --arg lane "$lane" --arg repo "${main_checkout:-}" \
             --arg space "$space" --arg runner "$runner" --arg session "$session" --arg cwd "$PWD" --arg at "$(date '+%Y-%m-%dT%H:%M:%S%z')" \
-            '{type: $type, name: $name, title: $title, prompt: $prompt, branch: $branch, on: $on, pr: $pr, no_wt: $no_wt, plan: $plan,
+            '{type: $type, name: $name, title: $title, prompt: $prompt, branch: $branch, on: $on, pr: $pr, no_wt: $no_wt, plan: $plan, lane: $lane,
               repo: $repo, space: $space, runner: $runner, session: $session, cwd: $cwd, queued_at: $at}' >"$qfile.tmp"
           mv "$qfile.tmp" "$qfile"
           echo "dispatch: queued. $working of $max_working panes are working in this space. This task starts when a pane finishes or waits for you. Run: dispatch-queue list. To start it now, run the same command with --force." >&2
@@ -269,7 +282,8 @@ Project file: $blackfile (an index; its chunks and custom/ files are in $(dirnam
 head="$head
 Skill folder: $skill.
 Task folder: $task_dir.${plan:+
-Plan flag: $plan.}"
+Plan flag: $plan.}${lane:+
+Lane flag: $lane.}"
 [[ -n $wt_note ]] && head="$wt_note
 $head"
 full_prompt="$head

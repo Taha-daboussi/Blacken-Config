@@ -1,0 +1,265 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat >&2 <<'U'
+dispatch-lane: record and check the lane of a dispatch task (references/lanes.md).
+
+  dispatch-lane look1 <quick|standard|deep> "<reason>" [--user] [--build <build.md>]
+                                                                  the lane at intake (the pane's pick, or the user's word)
+  dispatch-lane look2 [--base <ref>] [--build <build.md>]         count the real diff; a quick task over the limit becomes standard
+  dispatch-lane move <quick|standard|deep> "<reason>" [--user] [--build <build.md>]
+                                                                  move the task; without --user only to a deeper lane
+  dispatch-lane count [--base <ref>] [--head <ref>] [--build <build.md>]   print the count as JSON; record nothing
+  dispatch-lane --show                                            print lane.json of this task
+
+look1, look2 and move write <task folder>/lane.json (DISPATCH_TASK_DIR, set by dispatch) and set the herdr label
+dispatch.lane (tmux: the window option @dispatch_lane). Run look2 and count in the task worktree.
+
+The count: added + deleted lines of the commits <base>...<head> (default origin/<default>...HEAD). A rename with no
+edit counts 0 lines. Not counted: test files (tests/, __tests__/, testdata/, __snapshots__/, __mocks__/, *_test.*,
+*.test.*, *.spec.*, *_spec.*, test_*.py, conftest.py), generated files (lock files, node_modules/, dist/,
+__generated__/, .next/, *.min.js, *.min.css, *.map, *.snap, *.pb.go, *_generated.*, *.gen.*, *.generated.*) and
+binary files. look2 prints the files that it did not count, and count lists them in "not_counted" (the first 50).
+Small: less than 150 lines (DISPATCH_LANE_LIMIT).
+
+Settings: the "- " lines of the section "## Lanes" in the BLACKFILE chunk build.md (default: next to the BLACKFILE of
+this repo, dispatch-context --path). This script uses two of them:
+
+  - quick: on                  the repo uses the quick lane. Without this line the quick lane is off: look1 quick
+                               and move quick record standard (not with --user: the user's word wins for one task)
+  - risk paths: `<path ERE>`   a changed file that matches is a risk area: look2 moves a quick task to standard
+
+The pane reads the others (quick finders, quick e2e). A missing section or "- none": the quick lane is off.
+
+Exit 0: done. Exit 1: nothing recorded (no lane yet for --show, or a move to a less deep lane without --user).
+Exit 2: a bad argument, a bad settings line, or no task folder.
+U
+  exit 2
+}
+die() { echo "dispatch-lane: $*" >&2; exit 2; }
+
+limit=${DISPATCH_LANE_LIMIT:-150}
+[[ $limit =~ ^[0-9]+$ ]] || die "DISPATCH_LANE_LIMIT must be a number"
+task_dir=${DISPATCH_TASK_DIR:-}
+term=${DISPATCH_TERM:-${HC_TERMINAL_ID:-}}
+tests_re='(^|/)(tests|__tests__|testdata|__snapshots__|__mocks__)/|(_test|\.test|\.spec|_spec)\.[A-Za-z0-9]+$|(^|/)test_[^/]*\.py$|(^|/)conftest\.py$'
+generated_re='(^|/)(node_modules|dist|__generated__|\.next)/|(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|go\.sum|Cargo\.lock|poetry\.lock|uv\.lock|composer\.lock|Gemfile\.lock)$|\.(min\.js|min\.css|map|snap|pb\.go)$|(_generated|\.gen|\.generated)\.[A-Za-z0-9]+$'
+bt='`'
+
+rank() {
+  case $1 in
+    quick) echo 0 ;;
+    standard) echo 1 ;;
+    deep) echo 2 ;;
+    *) die "the lane must be quick, standard or deep, not \"$1\"" ;;
+  esac
+}
+
+quick_on=
+risk_res=()
+read_settings() {
+  local build=$1 bf line
+  if [[ -n $build ]]; then
+    [[ -r $build ]] || die "no settings file $build"
+  else
+    bf=$(dispatch-context --path 2>/dev/null) || return 0
+    build=$(dirname "$bf")/build.md
+    [[ -r $build ]] || return 0
+  fi
+  while IFS= read -r line; do
+    [[ -n $line ]] || continue
+    if [[ $line =~ ^-[[:space:]]+none[[:space:]]*$ ]]; then
+      continue
+    elif [[ $line =~ ^-[[:space:]]+quick:[[:space:]]+(on|off)[[:space:]]*$ ]]; then
+      [[ ${BASH_REMATCH[1]} == on ]] && quick_on=1 || quick_on=
+    elif [[ $line =~ ^-[[:space:]]+quick[[:space:]]finders:[[:space:]]+[A-D](,[[:space:]]*[A-D])*[[:space:]]*$ ]]; then
+      continue
+    elif [[ $line =~ ^-[[:space:]]+quick[[:space:]]e2e:[[:space:]]+(full|off)[[:space:]]*$ ]]; then
+      continue
+    elif [[ $line =~ ^-[[:space:]]+risk[[:space:]]paths:[[:space:]]+$bt([^$bt]+)$bt[[:space:]]*$ ]]; then
+      local re=${BASH_REMATCH[1]} rc=0
+      grep -Eq -- "$re" </dev/null || rc=$?
+      ((rc <= 1)) || die "bad regex in \"Lanes\" of $build: $re"
+      risk_res+=("$re")
+    else
+      die "bad line in \"Lanes\" of $build: $line"
+    fi
+  done < <(awk '/^## /{on = ($0 ~ /^## Lanes[[:space:]]*$/); next} on && /^- /' "$build")
+}
+
+count_json() {
+  local base=$1 head=$2 lines=0 files=0 skipped=0 a d path re hits='[]' left='[]' name mb tmp
+  git rev-parse --git-dir >/dev/null 2>&1 || die "not in a git repo"
+  if [[ -z $base ]]; then
+    base=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null) || die "no origin/HEAD; pass --base"
+  fi
+  git rev-parse --verify --quiet "$base^{commit}" >/dev/null || die "no commit $base"
+  git rev-parse --verify --quiet "$head^{commit}" >/dev/null || die "no commit $head"
+  mb=$(git merge-base "$base" "$head") || die "no merge base of $base and $head"
+  tmp=$(mktemp)
+  git diff --numstat -M -z "$mb" "$head" >"$tmp" || { rm -f "$tmp"; die "git diff $mb $head failed"; }
+  while IFS=$'\t' read -r -d '' a d path; do
+    if [[ -z $path ]]; then
+      IFS= read -r -d '' path || true
+      IFS= read -r -d '' path || true
+    fi
+    if [[ $a == - || $path =~ $tests_re || $path =~ $generated_re ]]; then
+      skipped=$((skipped + 1))
+      ((skipped > 50)) || left=$(jq -c --arg f "$path" '. + [$f]' <<<"$left")
+      continue
+    fi
+    lines=$((lines + a + d))
+    files=$((files + 1))
+  done <"$tmp"
+  if ((${#risk_res[@]})); then
+    git diff --name-only --no-renames -z "$mb" "$head" >"$tmp" || { rm -f "$tmp"; die "git diff $mb $head failed"; }
+    while IFS= read -r -d '' name; do
+      for re in "${risk_res[@]}"; do
+        if grep -Eq -- "$re" <<<"$name"; then
+          hits=$(jq -c --arg f "$name" --arg re "$re" '. + [{file: $f, re: $re}]' <<<"$hits")
+          break
+        fi
+      done
+    done <"$tmp"
+  fi
+  rm -f "$tmp"
+  jq -cn --argjson lines "$lines" --argjson files "$files" --argjson skipped "$skipped" --argjson limit "$limit" \
+    --argjson risk "$hits" --argjson left "$left" --arg base "$base" --arg head "$(git rev-parse --short "$head")" \
+    '{lines: $lines, files: $files, skipped: $skipped, not_counted: $left, limit: $limit, small: ($lines < $limit), risk: $risk,
+      base: $base, head: $head}'
+}
+
+need_task() {
+  [[ -n $task_dir && -d $task_dir ]] || die "no task folder: DISPATCH_TASK_DIR is not set or is not a folder (run it in a dispatch pane)"
+}
+
+current() {
+  [[ -r $task_dir/lane.json ]] && jq -r '.lane // empty' "$task_dir/lane.json" || true
+}
+
+write() {
+  local tmp
+  tmp=$(mktemp "$task_dir/.lane.XXXXXX")
+  cat >"$tmp"
+  mv "$tmp" "$task_dir/lane.json"
+}
+
+label() {
+  [[ -n $term ]] || return 0
+  if [[ -n ${DISPATCH_TERM:-} ]]; then
+    tmux set-option -w -t "${TMUX_PANE:-}" @dispatch_lane "$1" >/dev/null 2>&1 \
+      || echo "dispatch-lane: tmux set-option failed for $term" >&2
+  else
+    hc label "$term" "dispatch.lane=$1" >/dev/null 2>&1 || echo "dispatch-lane: hc label failed for $term" >&2
+  fi
+}
+
+set_lane() {
+  local how=$1 lane=$2 reason=$3 by=$4 old now
+  now=$(date +%s)
+  old=$(current)
+  if [[ -z $old ]]; then
+    jq -n --arg lane "$lane" --arg reason "$reason" --arg by "$by" --argjson at "$now" \
+      '{lane: $lane, reason: $reason, by: $by, at: $at, moves: []}' | write
+    echo "dispatch-lane: lane $lane ($how): $reason"
+  elif [[ $old == "$lane" ]]; then
+    echo "dispatch-lane: the lane is $lane already"
+  else
+    if [[ $by != user ]] && (($(rank "$lane") < $(rank "$old"))); then
+      echo "dispatch-lane: the lane is $old. Only the user moves a task to a less deep lane: add --user with the user's words." >&2
+      exit 1
+    fi
+    jq --arg lane "$lane" --arg reason "$reason" --arg by "$by" --arg old "$old" --argjson at "$now" \
+      '.moves = ((.moves // []) + [{from: $old, to: $lane, reason: $reason, by: $by, at: $at}]) | .lane = $lane' \
+      "$task_dir/lane.json" | write
+    echo "dispatch-lane: lane $old -> $lane ($how): $reason"
+  fi
+  label "$lane"
+}
+
+cmd=${1:-}
+[[ -n $cmd ]] || usage
+shift
+case $cmd in
+  look1|move)
+    (($# >= 2)) || usage
+    lane=$1 reason=$2
+    shift 2
+    by=pane build=
+    while (($#)); do
+      case $1 in
+        --user) by=user; shift ;;
+        --build) (($# >= 2)) || usage; build=$2; shift 2 ;;
+        *) usage ;;
+      esac
+    done
+    rank "$lane" >/dev/null
+    [[ -n ${reason//[[:space:]]/} ]] || die "give the reason in one line"
+    need_task
+    how=$([[ $cmd == look1 ]] && echo "look 1" || echo move)
+    if [[ $lane == quick && $by != user ]]; then
+      read_settings "$build"
+      if [[ -z $quick_on ]]; then
+        lane=standard
+        reason="the quick lane is off for this repo (no \"quick: on\" in \"Lanes\" of build.md). $reason"
+      fi
+    fi
+    if [[ $cmd == look1 && -r $task_dir/lane.json && -r $task_dir/steps.tsv ]]; then
+      ended=$(awk -F'\t' '$2 == 10 { t = $1 } END { print t + 0 }' "$task_dir/steps.tsv")
+      if (($(jq -r '.at // 0' "$task_dir/lane.json") < ended)); then
+        mv "$task_dir/lane.json" "$task_dir/lane-$ended.json"
+      fi
+    fi
+    set_lane "$how" "$lane" "$reason" "$by"
+    ;;
+  look2|count)
+    base= head=HEAD build=
+    while (($#)); do
+      case $1 in
+        --base) (($# >= 2)) || usage; base=$2; shift 2 ;;
+        --head) [[ $cmd == count ]] && (($# >= 2)) || usage; head=$2; shift 2 ;;
+        --build) (($# >= 2)) || usage; build=$2; shift 2 ;;
+        *) usage ;;
+      esac
+    done
+    read_settings "$build"
+    if [[ $cmd == count ]]; then
+      count_json "$base" "$head"
+      exit 0
+    fi
+    need_task
+    res=$(count_json "$base" "$head")
+    old=$(current)
+    if [[ -z $old ]]; then
+      jq -n --argjson at "$(date +%s)" '{lane: "standard", reason: "no look 1 for this task", by: "pane", at: $at, moves: []}' | write
+      old=standard
+    fi
+    jq --argjson look2 "$res" --argjson at "$(date +%s)" '.look2 = ($look2 + {at: $at})' "$task_dir/lane.json" | write
+    lines=$(jq -r .lines <<<"$res") files=$(jq -r .files <<<"$res") skipped=$(jq -r .skipped <<<"$res")
+    risk=$(jq -r '.risk | map("\(.file) (\(.re))") | join(", ")' <<<"$res")
+    facts="$lines lines in $files files (limit $limit), $skipped test, generated or binary files not counted"
+    if ((skipped)); then
+      echo "dispatch-lane: not counted: $(jq -r '(.not_counted[:20] | join(", ")) + (if .skipped > 20 then " and \(.skipped - 20) more" else "" end)' <<<"$res"). When one of them is product code, add its lines yourself (references/lanes.md)."
+    fi
+    if [[ $old == quick && -n $risk ]]; then
+      echo "dispatch-lane: look 2: $facts. Risk path: $risk."
+      set_lane "look 2" standard "look 2: risk path $risk" pane
+      echo "dispatch-lane: steps 5 to 10 run as standard (references/lanes.md). Tell the user in one line."
+    elif [[ $old == quick ]] && ((lines >= limit)); then
+      echo "dispatch-lane: look 2: $facts."
+      set_lane "look 2" standard "look 2: $lines lines, the limit is $limit" pane
+      echo "dispatch-lane: steps 5 to 10 run as standard (references/lanes.md). Tell the user in one line."
+    else
+      echo "dispatch-lane: look 2: $facts${risk:+. Risk path: $risk}. The lane stays $old."
+      label "$old"
+    fi
+    ;;
+  --show)
+    need_task
+    [[ -r $task_dir/lane.json ]] || { echo "dispatch-lane: no lane yet for this task" >&2; exit 1; }
+    cat "$task_dir/lane.json"
+    ;;
+  -h|--help) usage ;;
+  *) usage ;;
+esac

@@ -12,6 +12,10 @@ def die(msg):
     sys.exit(f"dispatch-stats: {msg}")
 
 
+class BadSteps(Exception):
+    pass
+
+
 def ts(s):
     return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
 
@@ -35,7 +39,7 @@ def read_steps(path):
         for n, line in enumerate(f, 1):
             parts = line.rstrip("\n").split("\t")
             if len(parts) != 4 or not parts[0].isdigit():
-                die(f"{path}:{n}: not a steps.tsv line: {line.strip()!r}")
+                raise BadSteps(f"{path}:{n}: not a steps.tsv line: {line.strip()!r}")
             rows.append((int(parts[0]), parts[1], parts[2], parts[3] == "1"))
     return rows
 
@@ -180,6 +184,17 @@ def saved(task_dir, steps):
     return None
 
 
+def lane_of(task_dir):
+    try:
+        with open(os.path.join(task_dir, "lane.json")) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(d, dict) or not d.get("lane"):
+        return None
+    return {"lane": d["lane"], "lines": (d.get("look2") or {}).get("lines")}
+
+
 def task(name, task_dir, main, now):
     steps = os.path.join(task_dir, "steps.tsv")
     if not os.path.isfile(steps):
@@ -187,19 +202,19 @@ def task(name, task_dir, main, now):
     rows = read_steps(steps)
     if not rows:
         return None
-    if rows[-1][2] == "closed":
-        t = saved(task_dir, steps)
-        if t:
-            return t
-    slug = name[len(os.path.basename(main)) + 1:]
-    return compute(rows, project_dir(f"{main}-{slug}"), now)
+    t = saved(task_dir, steps) if rows[-1][2] == "closed" else None
+    if not t:
+        slug = name[len(os.path.basename(main)) + 1:]
+        t = compute(rows, project_dir(f"{main}-{slug}"), now)
+    t["lane"] = lane_of(task_dir)
+    return t
 
 
 def save(task_dir, t):
     path = os.path.join(task_dir, SAVED)
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
-        json.dump(dict(t, saved=int(time.time())), f, indent=1)
+        json.dump(dict({k: v for k, v in t.items() if k != "lane"}, saved=int(time.time())), f, indent=1)
     os.replace(tmp, path)
     return path
 
@@ -274,11 +289,21 @@ NOTE = ("Time: busy = the pane or a sub-agent works (pane gaps over 10 min do no
         "? = no saved cost for that model yet.")
 
 
+def lane_text(t):
+    lane = t.get("lane")
+    if not lane:
+        return "-"
+    return lane["lane"] if lane["lines"] is None else f"{lane['lane']} ({lane['lines']} lines)"
+
+
 def markdown(name, t, rates):
     r = task_rates(t, rates)
     cols = ["wall", "wait", "busy", "idle", "active", "subagent", "browser"]
     lines = [f"Time and tokens per step for `{name}` (minutes; active = the pane alone; parallel sub-agents add up; "
-             "tokens and cost include the sub-agents):", "",
+             "tokens and cost include the sub-agents):", ""]
+    if t.get("lane"):
+        lines += [f"Lane: {lane_text(t)}", ""]
+    lines += [
              "| Step | Wall | Wait for the user | Busy | Idle | Active | Sub-agents | Browser | New input | Cache read | Output | Cost $ |",
              "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for step, s in t["steps"].items():
@@ -300,8 +325,8 @@ def grid(rows):
 
 
 def table(tasks, rates):
-    head = ["task", "last step", "wall", "wait", "busy", "idle", "active", "subagents", "browser", "output", "cost $"]
-    rows = [head] + [[n[:40], t["last"]] + [m(total(t, k)) for k in ("wall", "wait", "busy", "idle", "active", "subagent", "browser")]
+    head = ["task", "last step", "lane", "wall", "wait", "busy", "idle", "active", "subagents", "browser", "output", "cost $"]
+    rows = [head] + [[n[:40], t["last"], lane_text(t)] + [m(total(t, k)) for k in ("wall", "wait", "busy", "idle", "active", "subagent", "browser")]
                      + [tok(sums(model_totals(t))[2]), usd(price(model_totals(t), task_rates(t, rates)))]
                      for n, t in tasks.items()]
     return grid(rows)
@@ -345,6 +370,25 @@ def group(groups, key, tokens, rates, s, n, task_name):
         add(g["tokens"], model, v)
 
 
+def lanes_report(tasks, rates):
+    groups = {}
+    for t in tasks.values():
+        g = groups.setdefault((t.get("lane") or {}).get("lane") or "none", {"busy": [], "wait": [], "cost": [], "unknown": False})
+        g["busy"].append(total(t, "busy"))
+        g["wait"].append(total(t, "wait"))
+        p = price(model_totals(t), task_rates(t, rates))
+        if p is None:
+            g["unknown"] = True
+        else:
+            g["cost"].append(p)
+    rows = [["lane", "tasks", "busy min per task", "wait min per task", "cost $ per task"]]
+    for lane in sorted(groups, key=lambda k: ("quick", "standard", "deep", "none").index(k) if k in ("quick", "standard", "deep", "none") else 9):
+        g = groups[lane]
+        rows.append([lane, str(len(g["busy"])), m(statistics.median(g["busy"])), m(statistics.median(g["wait"])),
+                     (f"{statistics.median(g['cost']):.2f}" if g["cost"] else "?") + ("+?" if g["unknown"] else "")])
+    return grid(rows)
+
+
 def steps_report(tasks, rates, by):
     steps, roles = {}, {}
     open_tasks = [f"{n} ({t['last']})" for n, t in tasks.items() if not t["last"].endswith(" closed")]
@@ -365,7 +409,9 @@ def steps_report(tasks, rates, by):
     return (f"Steps over {len(tasks)} closed tasks, sorted by {'busy time' if by == 'time' else 'cost'}. "
             f"All steps: busy {h(busy)} h, idle {h(idle)} h, wait for the user {h(wait)} h. "
             "Tokens and cost include the sub-agents of the step.\n\n"
-            + rank(steps, "step", "tasks", True, by) + "\n\nCost by role (pane = the task pane itself):\n\n"
+            + rank(steps, "step", "tasks", True, by)
+            + "\n\nBy lane (median per task; none = no lane.json, for example a task from before the lanes):\n\n"
+            + lanes_report(tasks, rates) + "\n\nCost by role (pane = the task pane itself):\n\n"
             + rank(roles, "role", "agents", False, by) + "\n\n" + NOTE + "\n'+?' = some tokens of that row have no price yet."
             + (f"\n\nLeft out, not closed ({len(open_tasks)}): " + ", ".join(open_tasks) if open_tasks else ""))
 
@@ -377,7 +423,10 @@ def save_pane():
     steps = os.path.join(task_dir, "steps.tsv")
     if not os.path.isfile(steps):
         die(f"no {steps}")
-    rows = read_steps(steps)
+    try:
+        rows = read_steps(steps)
+    except BadSteps as e:
+        die(e)
     if not rows:
         die(f"{steps} is empty")
     own = os.path.basename(worktree.rstrip("/")) == os.path.basename(task_dir.rstrip("/"))
@@ -402,15 +451,23 @@ def main():
     root = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "dispatch")
     prefix = os.path.basename(main_dir) + "-"
     now = time.time()
-    tasks = {}
+    tasks, bad = {}, []
     for d in sorted(glob.glob(os.path.join(root, prefix + "*")), key=os.path.getmtime):
         name = os.path.basename(d)
         if os.path.isdir(d) and a.filter in name[len(prefix):]:
-            t = task(name, d, main_dir, now)
+            try:
+                t = task(name, d, main_dir, now)
+            except BadSteps as e:
+                bad.append(str(e))
+                continue
             if t:
                 tasks[name] = t
     if not tasks:
-        die(f"no task folder with steps.tsv matches {a.filter!r} in {root}")
+        die(bad[0] if bad else f"no task folder with steps.tsv matches {a.filter!r} in {root}")
+    if bad and a.md:
+        die(f"--md needs one task, and a matching task folder has a bad steps.tsv: {bad[0]}")
+    for e in bad:
+        print(f"dispatch-stats: skipped a task: {e}", file=sys.stderr)
     if a.save:
         done = 0
         for name, t in tasks.items():

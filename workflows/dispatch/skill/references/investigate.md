@@ -1,6 +1,6 @@
 # Step 1: Investigate (bug and feature tasks)
 
-Before the plan and before any code, `dispatch-investigator` studies the task from every side and writes `investigation.md`. For a bug it also makes the repro (`repro.md`): the first part of the debug flow. The other task types (feedback, review, monitor, retro, init) skip this.
+Before the plan and before any code, `dispatch-investigator` studies the task from every side and writes `investigation.md`. For a bug it also makes the repro (`repro.md`): the first part of the debug flow. The other task types (feedback, review, monitor, retro, init) skip this. A task in the quick lane skips it too (`references/lanes.md`): there the builder makes the repro.
 
 The investigator is read-only. It never changes code, never writes to a database, and runs no project code itself: each run is a probe that `dispatch-prober` runs.
 

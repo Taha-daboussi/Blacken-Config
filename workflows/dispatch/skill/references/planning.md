@@ -2,14 +2,14 @@
 
 ## When to plan
 
-Plan when one of these is true, unless the prompt says `--no-plan`:
+The plan step runs only in the deep lane (`references/lanes.md`). A task is deep when one of these is true, unless the prompt says `--no-plan`:
 
 - The task adds a new screen, or changes 2 or more screens.
 - The task adds a migration or a new table.
 - The task touches a money path (BLACKFILE.md "Money path").
 - The task removes or loosens a gate ("Removed gates" below).
 - The task holds 2 or more issues.
-- The issue or the spec leaves a decision open (a product choice, a design with no source, two sources that disagree).
+- The issue or the spec leaves a decision open (a product choice, a design with no source, two sources that disagree). The exception, only in a repo that uses the quick lane (`references/lanes.md`, "Settings of one repo"): on a small task (you expect less than 150 changed lines, without tests and generated files), ask the decision as one question in step 1, and do not plan.
 
 `--plan` in the prompt: always plan. Write the reason in `report.md`.
 

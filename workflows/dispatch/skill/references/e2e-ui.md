@@ -12,6 +12,8 @@ Three parts, cheapest first: a runner that only collects evidence, a script that
 
 ## The pane
 
+A task in the quick lane does not run this file, unless "Lanes" of `build.md` says `quick e2e: full` (`references/lanes.md`).
+
 0. **Passes.** A desktop pass always runs (sides `before` and `after`). A **phone pass** (sides `before-phone` and `after-phone`) also runs for a web app (the UI env is a URL, not a chat app in a browser) when the task is UI or the branch changes a style file. A style file: `git diff --name-only origin/<default>...HEAD` shows `.css`, `.scss`, `.sass`, `.less`, a `tailwind.config.*` or `postcss.config.*`, or a token or theme file that `design.md` names. The phone size is the phone width of `design.md` "Screen variants" (default 390x844). Run the passes one after the other, never at the same time on one env. Tell each runner whether the branch changes a style file.
 1. Claim the UI env of BLACKFILE.md "Where the branch runs" for the default branch. Start `dispatch-e2e-ui` with side `before`, the task folder, the env, a `BU_NAME` (`<slug>-before`), and the time cap (BLACKFILE.md, default 20 minutes; the cap is for each pass). Then side `before-phone` (`BU_NAME` `<slug>-before-phone`) when the phone pass runs. Skip a side when its `run.json` exists from an earlier round.
 2. Run the task branch on the env. Start `dispatch-e2e-ui` with side `after` (`BU_NAME` `<slug>-after`), then side `after-phone` when the phone pass runs.
