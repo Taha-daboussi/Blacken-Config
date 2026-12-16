@@ -1,6 +1,6 @@
 # Task start
 
-At the end of step 1, before any other work, the pane explains the task to the user in this form. The user switches between many panes, so the text must pass the 10-second test (`<skill>/templates/question.md`). Simple English (ASD-STE100). Facts only from the issue, its comments, and `task.md`. A fact that they do not give goes under "NOT SURE YET". Never invent a number.
+At the end of step 1, before any other work, the pane explains the task to the user in this form. The user switches between many panes, so the text must pass the 10-second test (`<skill>/templates/question.md`). Simple English (ASD-STE100). Facts only from the issue, its comments, `task.md`, and `investigation.md` (the numbers of WHY: the logs, the rows, the counts). A fact that they do not give goes under "NOT SURE YET". Never invent a number.
 
 ```
 🟡 <task key> · <subject> · task start
