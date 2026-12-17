@@ -285,7 +285,7 @@ grade() {
     | (($o.cause_file // "") | sub(":[0-9].*$"; "") | sub("^\\./"; "")) as $cf
     | {id: $id, run: $run, model: ($init.model // null), lane: $lane,
        pass: (if $lane == null then null else any($ok[]; . == $lane) end),
-       reason: ($o.reason // null), clear: ($o.clear // null), deep_rule: ($o.deep_rule // null),
+       reason: ($o.reason // null), clear: (if $o == null then null else $o.clear end), deep_rule: ($o.deep_rule // null),
        risk_area: ($o.risk_area // null), risk_evidence: ($o.risk_evidence // null), cause: ($o.cause // null),
        cause_file: ($o.cause_file // null),
        cause_hit: (if ($fixes | length) == 0 or $o == null then null else any($fixes[]; . == $cf) end),
