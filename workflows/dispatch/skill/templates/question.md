@@ -53,5 +53,7 @@ Reply 1, 2 or 3.
 - Ask the user to pick.
 - After the answer, show your pick and its reason in 1 to 2 lines.
 - The same pick: go on.
-- A different pick: give the one fact that the user may not know, in 1 to 2 lines, and ask one time: "keep your pick, or change it?". The user's last answer wins. Write it in `handoff.md` "Decisions".
+- A different pick: go on with the user's pick, and write it in `handoff.md` "Decisions". Do not ask "keep your pick, or change it?", except for a strong objection.
+- A strong objection: the user's pick will fail, or it will cause real harm (money lost, data lost, a security hole, a break in production, a broken hard rule, or a step that nobody can undo). Then give the one fact that shows it, in 1 to 2 lines, and ask one time: "keep your pick, or change it?". The user's last answer wins. Write it in `handoff.md` "Decisions".
+- A better way, a matter of taste, or a small trade-off is not a strong objection.
 - `AskUserQuestion`: put the top block lines `TASK` and `QUESTION` in the question text, so the question stands alone. Each option label is the option in 1 to 5 words; the description holds "What happens", "Worst case", and "Undo". Put the options in the random order of the step above. One `AskUserQuestion` call can hold more than one question, but each question stands alone.
