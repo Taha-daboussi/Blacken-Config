@@ -30,7 +30,8 @@ export function spaceRoot(spaceId) {
 }
 
 export function splitInRoot(direction, pane) {
-  const folder = spaceRoot(pane ? spaceOfPane(pane) : focused()?.space);
+  const source = pane ? panes().find((p) => p.pane === pane) : focused();
+  const folder = source?.cwd || spaceRoot(pane ? spaceOfPane(pane) : focused()?.space);
   if (!folder) return run("pane.split", pane ? { direction, pane } : { direction });
   if (pane) run("pane.focus", { pane });
   return run("terminal.open", { folder, place: direction });
