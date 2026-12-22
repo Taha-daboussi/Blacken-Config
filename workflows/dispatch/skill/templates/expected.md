@@ -25,7 +25,7 @@ One block for each check. The e2e agent runs it and saves the output as evidence
 ### B1. <what it proves>
 - Setup: <account, data, env>
 - Run: <the exact command, request, bot message, or job>
-- Expect: <the output, the log line, the DB row, the state>
+- Expect: <the output, the log line, the DB row, the state>; for a value that the task does not change: (same as origin/<default>: <file:line of the answer>; path: <entry file:line> -> ... )
 - Money path: no | <chain, order state, limit>
 
 ## UI steps (UI or both)
