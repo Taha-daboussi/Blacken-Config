@@ -20,6 +20,7 @@ A task in the quick lane does not run this file, unless "Lanes" of `build.md` sa
 3. Script checks, no judge: a step is FAIL when its `<NN>.errors.json` (side `after` or `after-phone`) has an entry, or when its `<NN>.layout.json` (side `after-phone`) says that the page scrolls to the side, unless `expected.md` names that error or that scroll as expected. The entries are the reason.
 4. For each step with a screen, and for each pass: `dispatch-ui-diff --expected <task>/expected.md --step <N> --dom <task>/shots/<after side>/<NN>.dom.txt --before <task>/shots/<before side>/<NN>.png --after <task>/shots/<after side>/<NN>.png --out <task>/judge/<NN>[-phone].diff.json`.
 5. Start one `dispatch-ui-judge` for each step and pass that has a line marked `← changed`, a difference in the script diff, or variant shots. When the branch changes a style file, also for every other step with a screen, on both passes: a style change can break a screen that the task does not name. Give each judge only the paths of its step and pass (the variant shots too), and tell it the pass (`desktop` or `phone`). Start all judges in one message. Any other step passes with no judge.
+   A step is FAIL, also when its judge says PASS, when `uneven` in its `<NN>[-phone].diff.json` has an entry: two items of one row end at different heights. Look at the shot at the two `y` values first. Only lines of two independent columns (a board, two panels) are a false alarm: write that in `report.md`. A mockup with the same offset is not a reason to pass. An `uneven_note` means that the check did not run: write it in `report.md`.
 6. Write the report (below). A FAIL goes to "A fail" in step 7 of `references/pipeline.md`.
 
 ## Runner (sub-agent `dispatch-e2e-ui`)
@@ -63,6 +64,7 @@ It reads the expected screen of the step, compares it line by line with the DOM 
 - each expected line: `exact`, `missing`, or `different` (with the seen line), and whether it is marked `← changed`;
 - each extra line in the DOM text that the expected screen does not have;
 - the row order;
+- `uneven`: each pair of lines of the same width, side by side in the after shot, at different heights (3 to 40 px), with the fix;
 - `pixel`: the share of pixels that differ between the before and the after shot (`magick compare -metric AE`), and the path of the diff image.
 
 The script decides nothing about design. It gives the judge exact facts, so the judge does not have to read the text from the image.
