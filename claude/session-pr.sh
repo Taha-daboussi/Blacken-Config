@@ -47,14 +47,18 @@ if [ -n "$issue" ]; then
       mv "$list.tmp" "$list"
     rm -f "$list.tmp"
   fi
-  [ -s "$list" ] && issue_prs=$(jq -r --arg k "$issue" '
+  if [ ! -s "$list" ]; then
+    touch "$pr_file"
+    exit 0
+  fi
+  issue_prs=$(jq -r --arg k "$issue" '
     [.[] | select((.headRefName | ascii_downcase | test("(^|[/_-])" + $k + "($|[^0-9])"))
       or (.title | ascii_downcase | test("(^|[^a-z0-9])" + $k + "($|[^0-9])")))]
     | sort_by([(.state == "OPEN"), .createdAt]) | reverse | .[].number
   ' "$list" 2>/dev/null)
 fi
 
-if [ -n "$issue_prs" ]; then
+if [ -n "$issue" ]; then
   number=$(printf '%s\n' "$refs" | grep -xF -f <(printf '%s\n' "$issue_prs") | most_used)
   [ -z "$number" ] && number=$(printf '%s\n' "$issue_prs" | head -n 1)
 else

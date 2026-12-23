@@ -49,7 +49,9 @@ truncate_tail() {
 git_top=$(git -C "$cwd" --no-optional-locks rev-parse --show-toplevel 2>/dev/null)
 
 transcript=$(printf '%s' "$input" | jq -r '.transcript_path // empty')
-if [ -n "$git_top" ] && [ -f "$transcript" ] && [ -z "$(printf '%s' "$input" | jq -r '.worktree.path // empty')" ]; then
+start_git_dir=$(git -C "$cwd" --no-optional-locks rev-parse --absolute-git-dir 2>/dev/null)
+start_common_dir=$(git -C "$cwd" --no-optional-locks rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+if [ -n "$git_top" ] && [ "$start_git_dir" = "$start_common_dir" ] && [ -f "$transcript" ] && [ -z "$(printf '%s' "$input" | jq -r '.worktree.path // empty')" ]; then
   worktrees=$(git -C "$cwd" --no-optional-locks worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
   used_paths=$(tail -n 400 "$transcript" | jq -rR '
     fromjson? | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use")
@@ -182,7 +184,7 @@ session_pr=""
 sid=$(printf '%s' "$input" | jq -r '.session_id // empty')
 if [ -n "$sid" ] && [ -f "$transcript" ] && [ -n "$git_top" ]; then
   session_pr_file="${XDG_CACHE_HOME:-$HOME/.cache}/claude-session-namer/$sid.pr"
-  if [ ! -e "$session_pr_file" ] || { [ "$transcript" -nt "$session_pr_file" ] && [ $(($(date +%s) - $(stat -c %Y "$session_pr_file"))) -gt 60 ]; }; then
+  if [ ! -e "$session_pr_file" ] || [ "${session_pr_file%.pr}.issue" -nt "$session_pr_file" ] || { [ "$transcript" -nt "$session_pr_file" ] && [ $(($(date +%s) - $(stat -c %Y "$session_pr_file"))) -gt 60 ]; }; then
     (setsid bash "$HOME/.claude/session-pr.sh" "$sid" "$transcript" "$git_top" </dev/null >/dev/null 2>&1 &)
   fi
   [ -s "$session_pr_file" ] && session_pr=$(cat "$session_pr_file")
