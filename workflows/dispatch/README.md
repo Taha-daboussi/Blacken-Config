@@ -71,7 +71,7 @@ The "Models" section of the `BLACKFILE` of a project can override these values. 
 - `skills/`: `grilling`, `domain-modeling`, `grill-with-docs`, vendored from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, commit `abeeaf9`)
 - `bin/` goes to `~/.local/bin` (symlinks)
   - `dispatch`: makes the worktree and the task folder, picks or makes the tab, and starts `claude` with the prompt
-  - `dispatch-step`: records the step of a pane (footer, herdr label or tmux window option, step log, ping on wait); in herdr, at step 9 `manual-test` it moves the pane to the Manual Test tab
+  - `dispatch-step`: records the step of a pane (footer, herdr label or tmux window option, step log, ping on wait); in herdr, at step 9 `manual-test` it moves the pane to the Manual Test tab; an executable `custom/step-gate` next to the BLACKFILE of a repo can refuse a step (exit 3)
   - `dispatch-lane`: records the lane of a task (`lane.json`, the label `dispatch.lane`) and counts the real diff of the branch for look 2 (no model)
   - `dispatch-pick-tab`: picks the tab with room for the next pane of a type (`UI Bugs`, `UI Bugs 2`, ...)
   - `dispatch-title`: sets the pane title of the calling task pane (step 8 adds the PR number)
