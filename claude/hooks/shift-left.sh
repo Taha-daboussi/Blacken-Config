@@ -64,10 +64,10 @@ $prompt
 </user_message>"
 
 started=$(date +%s)
-if ! raw=$(cd "$state_dir" && printf '%s' "$ask" | timeout 60 env -u CLAUDE_CODE_OAUTH_TOKEN CLAUDE_SHIFT_LEFT=1 \
+if ! raw=$(cd "$state_dir" && printf '%s' "$ask" | timeout 60 env CLAUDE_SHIFT_LEFT=1 \
   "$claude_bin" -p --setting-sources local --no-session-persistence --strict-mcp-config --model sonnet --tools "" \
   --system-prompt "$system" --json-schema "$schema" --output-format json 2>>"$log_file"); then
-  log "shift_left.classify.failed session=$session_id duration_s=$(($(date +%s) - started))"
+  log "shift_left.classify.failed session=$session_id duration_s=$(($(date +%s) - started)) reply=$(jq -r '.result // empty' <<<"$raw" 2>/dev/null | tr -s '[:space:]' ' ' | cut -c1-200)"
   jq -n --arg l "$log_file" '{systemMessage: "shift-left hook: the classifier call failed, so this turn had no correction check. See \($l)"}'
   exit 0
 fi
