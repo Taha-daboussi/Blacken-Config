@@ -34,7 +34,7 @@
                   "id": "spaces",
                   "type": "block",
                   "content": {
-                    "mod": "spaces"
+                    "mod": "spaces-mine"
                   },
                   "size": {
                     "weight": 1
