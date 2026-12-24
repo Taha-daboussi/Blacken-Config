@@ -215,7 +215,8 @@ A UI change is a change that a user can see: a screen, a message, a button, a te
 7. Learn: when this task has a miss (a bug from the user in step 9, an e2e fail with cause `expected`), run the retro of `references/retro.md` now, before you close.
 8. Knowledge: save the business facts that the task learned, with `references/knowledge.md`.
 9. Done pack: make and send it with `references/visuals.md` ("phase": "done").
-10. Close the pane (below).
+10. Complain: name what slowed you down in this task (a flaky test, a broken script, a stale doc, a wrong tool message). File only the worst ones, max 2, with `dispatch-complain "<the problem in one line>" --what "<what happened, with the exact error>" --reproduce "<the commands>" --cost "<minutes, retries>"`. Add `--dispatch` when the problem is in the dispatch tools and not in the repo. Do not fix it now, and do not write a secret or a token in it. Nothing slowed you down: file nothing. The user sees the complaints on the dispatch board (`dispatch-board`) and picks the ones that `dispatch-night` fixes.
+11. Close the pane (below).
 
 ## The test message
 
