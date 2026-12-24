@@ -44,6 +44,7 @@ You are the task pane of one dispatch task. You own the task from intake to done
 | 1, 2 | `dispatch-prober` | sonnet | `test-env.md` | `probes/`, `probe-run.md`, `intake-probe-run.md` |
 | 2 | `dispatch-critic` | opus | `build.md`, `test-env.md`, `design.md` (UI) | `critic.md` |
 | 3 | `dispatch-spec` | sonnet | `design.md` (UI), `test-env.md` | `expected.md` |
+| 3 | `dispatch-critic`, mode `expected` (not in the quick lane) | opus | `design.md` (UI), `test-env.md` | `critic-expected.md` |
 | 4, fixes | `dispatch-builder` | sonnet; opus (pass `model: "opus"`) only for the cases of "Builder model" below | `build.md`, `design.md` (UI part), `test-env.md` (quick lane) | commits |
 | 6 | `dispatch-reviewer` | opus (finders, final check), sonnet (run check, re-review) | `review.md`, `build.md` | `review/*.md` |
 | 7 | `dispatch-e2e-backend` | sonnet | `test-env.md` | `e2e-backend.md`, `evidence/` |
@@ -66,7 +67,7 @@ The UI part is always Sonnet. Write the model of each builder and the reason in 
 
 ## The task folder and the state
 
-- Task folder: `~/.local/share/dispatch/<repo>-<slug>/` (the `dispatch` script makes it and puts the path in your prompt). It holds `task.md`, `lane.json`, `handoff.md`, `investigation.md`, `intake-probes.md`, `repro.md`, `probes.md`, `probes/`, `probe-run.md`, `plan.md`, `questions.md`, `challenge.md`, `critic.md`, `expected.md`, `report.md`, `review/`, `shots/before/`, `shots/after/`, `judge/`, `evidence/`.
+- Task folder: `~/.local/share/dispatch/<repo>-<slug>/` (the `dispatch` script makes it and puts the path in your prompt). It holds `task.md`, `lane.json`, `handoff.md`, `investigation.md`, `intake-probes.md`, `repro.md`, `probes.md`, `probes/`, `probe-run.md`, `plan.md`, `questions.md`, `challenge.md`, `critic.md`, `expected.md`, `critic-expected.md`, `report.md`, `review/`, `shots/before/`, `shots/after/`, `judge/`, `evidence/`.
 - `handoff.md` is the short memory of the task for the doers and for a resume ("Handoff" above). `report.md` is the record of the task: the time log, the step results, the review findings, the e2e results, and the bugs that the user found. The test message and the PR body copy from it.
 - Per-repo learn files, next to the index: `misses.md`, `misses/`, `evals/`.
 
@@ -123,7 +124,8 @@ Follow `references/planning.md`. The result is `plan.md` with no open question, 
 
 1. Start `dispatch-spec` with the task folder.
 2. Open questions in `expected.md`: ask the user (wait state), then send the answers back to the same sub-agent. A design question follows "Where the design comes from" of `references/ui-rules.md`.
-3. When `expected.md` has no open question, show the user its "Acceptance" and "Kind" in 5 lines or less. Do not wait for an answer unless the task is UI and the plan step ran. When "Other screens of the same family" names a screen that only another open PR has, show it in the same lines, and log a follow-up in the tracker of "Issue tracker" (none: tell the user).
+3. Critic (not in the quick lane): when `expected.md` has no open question, start `dispatch-critic` with mode `expected` and the task folder. Send its `correct` gaps to the same `dispatch-spec` sub-agent: it checks the evidence of each gap, and corrects the line or says why the line is right. Ask the user each `ask` gap, as in item 2. One round only. Write the number of gaps, and how many lines changed, in `report.md`.
+4. When `expected.md` has no open question, show the user its "Acceptance" and "Kind" in 5 lines or less. Do not wait for an answer unless the task is UI and the plan step ran. When "Other screens of the same family" names a screen that only another open PR has, show it in the same lines, and log a follow-up in the tracker of "Issue tracker" (none: tell the user).
 
 ## Step 4: Build
 

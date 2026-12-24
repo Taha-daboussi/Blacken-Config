@@ -19,7 +19,7 @@ The pane sorts each bug and feature task into one lane (`skill/references/lanes.
 
 | Lane | When | What is different |
 |---|---|---|
-| quick | the repo uses the quick lane, and the task is small (less than 150 changed lines), clear, and in no risk area | no wait at the task start check, no investigator, no plan, no `/simplify`, finder A only, no final check, no UI e2e (the repro and the manual test are the UI checks), no merge of `main` at step 8.1 |
+| quick | the repo uses the quick lane, and the task is small (less than 150 changed lines), clear, and in no risk area | no wait at the task start check, no investigator, no plan, no check of `expected.md`, no `/simplify`, finder A only, no final check, no UI e2e (the repro and the manual test are the UI checks), no merge of `main` at step 8.1 |
 | standard | each other task | every step, without the plan step |
 | deep | a plan rule is true: a new screen, a migration, a money path, a removed gate, 2 or more issues, or an open decision (in a repo that uses the quick lane: only on a task that is not small) | every step |
 
@@ -43,6 +43,7 @@ The pane itself runs plain `claude`, so it uses the default model and effort of 
 | 2 | Simpler way check | `dispatch-challenger` | Opus | high |
 | 2 | Plan check | `dispatch-critic` | Opus | high |
 | 3 | Expected result | `dispatch-spec` | Sonnet | medium |
+| 3 | Expected result check (not in the quick lane) | `dispatch-critic` | Opus | high |
 | 4 | Build (logic and UI) | `dispatch-builder` | Sonnet | high |
 | 4 | Build (logic part of a bug with no plan, or of a money path) | `dispatch-builder` with `model: opus` | Opus | high |
 | 5 | Simplify, gate, rule scan | the pane (`/simplify`) | session default | session default |
