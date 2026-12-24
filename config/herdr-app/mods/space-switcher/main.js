@@ -1,6 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { spaces, run, theme, props, closeOverlay, shared, setShared } from "herdr";
+import { mySpaces } from "./mine.js";
 
 const RECENT_KEY = "space-switcher.recent";
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
@@ -60,7 +61,7 @@ export default class SpaceSwitcher extends View {
       const i = recent.indexOf(p.id);
       return i < 0 ? recent.length + p.index : i;
     };
-    const all = spaces();
+    const all = mySpaces();
     if (!this.query) {
       const others = all.filter((p) => !p.active).sort((a, b) => rank(a) - rank(b));
       return [...others, ...all.filter((p) => p.active)];
