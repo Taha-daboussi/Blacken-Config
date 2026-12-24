@@ -32,7 +32,7 @@ for name in "${mods[@]}"; do
 done
 
 mkdir -p "$repo/claude/hooks"
-cp "$HOME/.claude/hooks/session-namer.sh" "$repo/claude/hooks/"
+cp "$HOME/.claude/hooks/session-namer.sh" "$HOME/.claude/hooks/shift-left.sh" "$repo/claude/hooks/"
 for f in statusline-command.sh session-summary.sh session-pr.sh; do
   cp "$HOME/.claude/$f" "$repo/claude/"
 done

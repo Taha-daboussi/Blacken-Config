@@ -24,6 +24,10 @@ tools/        the repo scripts and the sync units (systemd, Windows)
     - `agents-drag`, `pane-drag`, `tabs-drop`: drag an agent onto a tab to move it there
     - `herdr-md`, `linear`, `over9k-usage`, `revive`, `space-switcher`, `tmux-prefix`
 - `claude/hooks/session-namer.sh` goes to `~/.claude/hooks`. It names each Claude Code session, for example `DAW-16 E2E test copytrade limit entry`. Herdr shows these names in the agents list.
+- `claude/hooks/shift-left.sh` goes to `~/.claude/hooks`. It is a `Stop` hook. When my last message corrects the agent, the agent must end its reply with a `Shift left:` block: the mistake, a check that catches this class of mistake earlier (a lint rule, test, or hook first; a text rule only when no check fits), the file, and "Add it? yes or no".
+  - A Sonnet call with no tools reads my last message and the agent's reply before it, and answers `correction` true or false (about 2 to 3 s, once per message).
+  - It blocks the stop one time per message. It skips dispatch panes (`DISPATCH_TASK_DIR`), because their mini-retro does the same job.
+  - The log is `~/.cache/claude-shift-left/shift-left.log`. When the Sonnet call fails, the session shows a warning and the turn ends with no check.
 - `claude/statusline-command.sh`, `claude/session-summary.sh` and `claude/session-pr.sh` go to `~/.claude`. They make the Claude Code status line under each pane: the folder, the branch, the PR of the pane, and a line `↳ PR #339 · DAWN-295 · <task summary>`.
   - `session-pr.sh` finds the PR of the pane. A pane in its own worktree shows the PR of its branch. Other panes show the PR linked to their issue key (branch or title). When an issue has more than one PR, the pane shows the PR that its `gh pr` commands and PR links use most. When an issue has no PR, the pane shows `no PR`. A pane with no issue key uses only that count. A pane that starts in its own worktree always shows that folder.
   - `session-summary.sh` asks Haiku for one line (max 64 characters) about the task of the pane and its state, not about the latest step.
@@ -133,6 +137,7 @@ A machine that is logged in to another GitHub account cannot see the private rep
 3. Run `tools/install.sh`. It makes a `.bak.<time>` copy of each settings file first.
 4. Install the plugins in `config/herdr/plugins.txt`.
 5. Add the session namer to `~/.claude/settings.json` as a `UserPromptSubmit` hook: `bash "$HOME/.claude/hooks/session-namer.sh"`.
+   Add the shift-left hook to the same file as a `Stop` hook: `bash "$HOME/.claude/hooks/shift-left.sh"`, with `"timeout": 90`.
    Set the status line in the same file: `"statusLine": {"type": "command", "command": "bash \"$HOME/.claude/statusline-command.sh\"", "refreshInterval": 5}`. Add the over9k-usage script path as a second argument if that mod is installed.
 6. Optional: run `workflows/dispatch/install.sh`.
 7. Turn on the sync for this machine ("Sync between machines").

@@ -18,8 +18,10 @@ rsync -a "$repo/config/herdr/plugins/config/" "$tui/plugins/config/"
 rsync -a "$repo/config/herdr-app/" "$app/"
 
 mkdir -p "$HOME/.claude/hooks"
-backup "$HOME/.claude/hooks/session-namer.sh"
-cp "$repo/claude/hooks/session-namer.sh" "$HOME/.claude/hooks/"
+for h in session-namer.sh shift-left.sh; do
+  backup "$HOME/.claude/hooks/$h"
+  cp "$repo/claude/hooks/$h" "$HOME/.claude/hooks/"
+done
 for f in statusline-command.sh session-summary.sh session-pr.sh; do
   backup "$HOME/.claude/$f"
   cp "$repo/claude/$f" "$HOME/.claude/"
