@@ -231,10 +231,37 @@ class Talk(Base):
         copy = {"type": "api-request-blob", "message": ask["message"]}
         self.assertEqual(self.talk(ask, result, copy)["question"]["answer"], "L")
 
+    def test_commands_that_did_not_finish(self):
+        run = lambda i, command: {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": i, "name": "Bash", "input": {"command": command}}]}}
+        done = lambda i: {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": i, "content": "x"}]}}
+        self.write("claude/projects/-x/s-1/subagents/agent-1.jsonl", "".join(json.dumps({**e, "isSidechain": True}) + "\n" for e in (run("c", "make c"), run("d", "make d"), done("c"))))
+        self.talk(run("a", "make a"), done("a"), run("b", "make b"), {**run("e", "make e"), "type": "api-request-blob"})
+        self.assertEqual(store.pending("42"), [{"id": "b", "command": "make b"}, {"id": "d", "command": "make d"}])
+
+    def test_chat_has_only_what_a_person_and_the_agent_wrote(self):
+        human = {"kind": "human"}
+        user = lambda i, content, **more: {"type": "user", "uuid": i, "message": {"content": content}, **more}
+        queued = lambda i, origin, mode="prompt": {"type": "attachment", "uuid": i, "attachment": {"type": "queued_command", "commandMode": mode, "origin": origin, "prompt": [{"type": "text", "text": i}]}}
+        say = {"type": "assistant", "uuid": "a1", "timestamp": "T", "message": {"content": [{"type": "text", "text": "Done"}]}}
+        self.talk(user("u1", "ship it", origin=human), user("u2", [{"type": "text", "text": "look"}, {"type": "image"}]), say,
+                  {"type": "assistant", "uuid": "a2", "message": {"content": [{"type": "tool_use", "id": "x", "name": "Bash", "input": {}}]}}, {**say, "uuid": "a3", "isSidechain": True},
+                  user("u3", [{"type": "tool_result", "tool_use_id": "x", "content": "x"}]), user("u4", "hook", isMeta=True), user("u5", "sum", isCompactSummary=True),
+                  user("u6", "<command-name>/clear</command-name>"), user("u7", "note", origin={"kind": "task-notification"}),
+                  queued("q1", human), queued("q2", {"kind": "task-notification"}, "task-notification"), queued("q3", {"kind": "task-notification"}))
+        self.assertEqual([(m["id"], m["who"], m["text"]) for m in store.chat("42")],
+                         [("u1", "you", "ship it"), ("u2", "you", "look"), ("a1", "agent", "Done"), ("q1", "you", "q1")])
+
+    def test_a_new_thread_has_no_messages(self):
+        self.write("claude/sessions/43.json", json.dumps({"sessionId": "s-2"}))
+        self.assertEqual(store.chat("43"), [])
+        with self.assertRaisesRegex(store.StoreError, "no messages yet"):
+            store.talk("43")
+
     def test_unknown_process(self):
         for pid in ("7", "../42"):
-            with self.assertRaises(store.StoreError):
-                store.talk(pid)
+            for read in (store.talk, store.pending, store.chat):
+                with self.assertRaises(store.StoreError):
+                    read(pid)
 
 
 class FakePane:
@@ -243,7 +270,7 @@ class FakePane:
         self.at, self.cursor, self.on, self.got, self.sent = 0, 1, set(), {}, []
         self.began = began
 
-    def talk(self, pid):
+    def talk(self, pid, what="talk"):
         answer = "\n".join(self.got.values()) if self.state != "blocked" else None
         qs = [{"question": q["question"], "header": q["header"], "multi": q["multiSelect"], "options": q["options"]} for q in self.questions]
         return {"question": {"id": "q1", "answer": answer, "questions": qs}, "said": {"id": "u1", "text": "Which one?"}}
@@ -333,6 +360,129 @@ class Answers(unittest.TestCase):
         with self.assertRaises(store.StoreError):
             self.answer(pane, [{"pick": [1]}])
         self.assertEqual(self.typed(pane), [("keys", "t1", "ctrl+end")])
+
+
+LINE, CUT = "─" * 40, "╌" * 40
+END = " Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again for\n      make commands\n   3. No\n"
+KEYS = " tab to amend · esc to cancel\n──────── Demo ─"
+WHY = f"{CUT}\n\n Rule Bash(make:*) says to\n ask.\n /permissions to update rules\n\n"
+WHOLE = f"● Demo\n  1. Yes\n  2. No\n{LINE}\n Bash command · from the finder agent      ctrl+x r\n Build the shop\n\n{CUT}\n make shop --with-a-long-name\n  --fast\n{WHY}{END}\n{KEYS}"
+SHORT = f" │ echo two\n │ make shop\n │  --fast\n{WHY}{END} ↑ 90 more lines\n{KEYS}"
+
+
+class PermitPane:
+    def __init__(self, view, *commands, stuck=False, up=False):
+        self.view, self.commands, self.stuck, self.up, self.sent = view, commands, stuck, up, []
+
+    def talk(self, pid, what="talk"):
+        return [{"id": f"c{i}", "command": c} for i, c in enumerate(self.commands)] if what == "pending" else {"question": None, "said": {"id": "u1", "text": "x"}}
+
+    def hc(self, *args):
+        if args[0] == "get":
+            return json.dumps({"state": "live", "foreground": {"pid": 42}, "status": {"state": "blocked", "kind": "permission", "msg": "permission prompt"} if self.view else {"state": "working"}})
+        if args[0] == "read":
+            return json.dumps({"text": " │ echo one Waiting for your answer (ctrl+end) ↓" if self.up else self.view})
+        self.sent.append(args[2])
+        if args[2] == "ctrl+end":
+            self.up = False
+        elif not self.stuck:
+            self.view = ""
+        return "{}"
+
+
+class Permits(unittest.TestCase):
+    setUp = Answers.setUp
+
+    def ask(self, pane):
+        panes.hc = pane.hc
+        return panes.ask("t1", pane.talk)
+
+    def test_the_question_is_read_from_the_pane(self):
+        got = self.ask(PermitPane(WHOLE))
+        self.assertEqual((got["mode"], got["head"], got["reason"], got["cut"]), ("permit", "Bash command · from the finder agent\nBuild the shop", "Rule Bash(make:*) says to ask.", False))
+        self.assertEqual(got["body"], "make shop --with-a-long-name\n --fast")
+        self.assertEqual(got["questions"][0]["question"], "Do you want to proceed?")
+        self.assertEqual([o["label"] for o in got["questions"][0]["options"]], ["Yes", "Yes, and don't ask again for make commands", "No"])
+
+    def test_the_full_command_comes_from_the_conversation(self):
+        full = "echo one\necho two\nmake shop --fast"
+        pane = PermitPane(SHORT, "make other", full, up=True)
+        got = self.ask(pane)
+        self.assertEqual((got["body"], got["cut"], pane.sent), (full, False, ["ctrl+end"]))
+        for commands in ((), ("make other",), (full, "rm x\n" + full)):
+            got = self.ask(PermitPane(SHORT, *commands))
+            self.assertEqual((got["body"], got["cut"]), ("echo two\nmake shop\n --fast", True))
+
+    def test_one_key_answers(self):
+        for pick, key, label in ((0, "1", "Yes"), (2, "3", "No")):
+            pane = PermitPane(WHOLE)
+            self.assertEqual(panes.answer("t1", pane.talk, self.ask(pane)["id"], [{"pick": [pick]}]), {"got": label})
+            self.assertEqual(pane.sent, [key])
+
+    def test_no_key_when_the_answer_does_not_fit(self):
+        same = self.ask(PermitPane(WHOLE))["id"]
+        for view, answers in ((WHOLE.replace("shop", "live"), [{"pick": [0]}]), (WHOLE, [{"pick": [3]}]), (WHOLE, [{"pick": [0, 1]}]), (WHOLE, [{"text": "Yes"}]), (WHOLE, []), ("", [{"pick": [0]}])):
+            pane = PermitPane(view)
+            panes.hc = pane.hc
+            with self.subTest(answers=answers), self.assertRaises(store.StoreError):
+                panes.answer("t1", pane.talk, same, answers)
+            self.assertEqual(pane.sent, [])
+
+    def test_a_pane_that_does_not_take_the_key_is_an_error(self):
+        pane = PermitPane(WHOLE, stuck=True)
+        with self.assertRaises(store.StoreError):
+            panes.answer("t1", pane.talk, self.ask(pane)["id"], [{"pick": [0]}])
+
+    def test_other_dialogs_stay_in_the_pane(self):
+        for view in (" Trust this folder?\n ❯ No, exit\n   Yes, I trust this folder\n esc to cancel", WHOLE.replace("❯", " "), WHOLE.replace("esc to cancel", "")):
+            got = self.ask(PermitPane(view))
+            self.assertEqual((got["mode"], got["why"], got["screen"]), ("pane", "permission prompt", view))
+
+
+class MainPane:
+    def __init__(self, state="idle", where="shop / Main", program="claude", slow=False):
+        self.state, self.where, self.program, self.slow, self.sent = state, where, program, slow, []
+
+    def hc(self, *args):
+        if args[0] == "get":
+            return json.dumps({"state": "live", "labels": {"where": self.where}, "foreground": {"pid": 42, "name": self.program}, "status": {"state": self.state}})
+        if self.slow:
+            raise subprocess.TimeoutExpired("hc", 1)
+        self.sent.append(args)
+        return "{}"
+
+
+class Mains(unittest.TestCase):
+    setUp = Answers.setUp
+
+    def say(self, pane, text="  ship it\nplease "):
+        panes.hc = pane.hc
+        return panes.say("t1", text)
+
+    def test_a_message_goes_to_the_main_pane(self):
+        for state in ("idle", "working", "done"):
+            pane = MainPane(state)
+            self.assertEqual(self.say(pane), {"got": "ship it\nplease"})
+            self.assertEqual(pane.sent, [("send", "t1", "--", "ship it\nplease")])
+
+    def test_a_message_that_must_not_go(self):
+        for pane, why in ((MainPane("blocked"), "asks a question"), (MainPane(where="shop / UI Bugs"), "new name"),
+                          (MainPane(program="zsh"), "No agent runs"), (MainPane(slow=True), "in time")):
+            with self.assertRaisesRegex(store.StoreError, why):
+                self.say(pane)
+            self.assertEqual(pane.sent, [])
+        for text in ("", "  ", "a\x1b[A"):
+            pane = MainPane()
+            with self.assertRaises(store.StoreError):
+                self.say(pane, text)
+            self.assertEqual(pane.sent, [])
+
+    def test_only_main_tabs_with_an_agent_are_listed(self):
+        pane = {"status": "blocked", "where": "shop / Main", "agent": "claude-code"}
+        live = {("here", "t1"): pane, ("here", "t2"): {**pane, "agent": None}, ("here", "t3"): {**pane, "where": "shop / Setup"},
+                ("here", "t4"): {**pane, "where": None}, ("far", "t1"): pane}
+        got = server.main_threads("here", live)
+        self.assertEqual([(m["id"], m["repo"], m["status"]) for m in got], [("main-t1", "shop", "waiting")])
 
 
 class Web(Base):

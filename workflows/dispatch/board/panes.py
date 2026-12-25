@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -11,6 +12,9 @@ TIMEOUT = 40
 STEP = 6
 CONFIRM = 12
 OPEN_PANE = "Open the pane and answer there."
+OPTION = re.compile(r"^\s*(❯)?\s*(\d)\. (.+)$")
+MORE = re.compile(r"^\s*↑ \d+ more lines")
+HINT = re.compile(MORE.pattern + "|esc to cancel")
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
@@ -54,7 +58,7 @@ def previews(question):
 
 
 def own_text(question):
-    return not question["multi"] and not previews(question)
+    return question.get("own", not question["multi"] and not previews(question))
 
 
 def check(questions, answers):
@@ -125,6 +129,68 @@ def fill_menu(address, questions, answers):
         hc("keys", address, "enter")
 
 
+def bottom(address):
+    text = screen(address)
+    if "(ctrl+end)" not in text:
+        return text
+    hc("keys", address, "ctrl+end")
+    return wait_screen(address, lambda t: "(ctrl+end)" not in t) or screen(address)
+
+
+def plain(lines):
+    rows = [re.sub(r"^ (│ ?)?", "", line).rstrip() for line in lines]
+    return "\n".join(rows).strip("\n")
+
+
+def dialog(text):
+    lines = [line.rstrip() for line in text.split("\n")]
+    first = max((i for i, line in enumerate(lines) if (m := OPTION.match(line)) and m[2] == "1"), default=None)
+    if first is None:
+        return None
+    options, marked, at = [], 0, first
+    while at < len(lines) and lines[at].strip() and not HINT.search(lines[at]) and not lines[at].startswith("─"):
+        found = OPTION.match(lines[at])
+        if found and int(found[2]) == len(options) + 1:
+            options.append(found[3].strip())
+            marked += bool(found[1])
+        else:
+            options[-1] += " " + lines[at].strip()
+        at += 1
+    if len(options) < 2 or marked != 1 or not any("esc to cancel" in line for line in lines[at:]):
+        return None
+    hidden = any(MORE.match(line) for line in lines[at:])
+    top = None if hidden else max((i for i in range(first) if lines[i].startswith("─" * 10)), default=None)
+    start = first
+    while start > (0 if top is None else top + 1) and lines[start - 1].strip() and not lines[start - 1].startswith("╌"):
+        start -= 1
+    parts = [[]]
+    for line in lines[0 if top is None else top + 1:start]:
+        if line.startswith("╌" * 10):
+            parts.append([])
+        else:
+            parts[-1].append(line)
+    head = parts.pop(0) if top is not None else []
+    reason = parts.pop() if len(parts) > 1 or top is None else []
+    return {"head": re.sub(r" {3,}.*", "", plain(head)), "body": plain([line for part in parts for line in part]), "reason": " ".join(" ".join(line for line in plain(reason).split("\n") if not line.startswith("/permissions")).split()),
+            "question": " ".join(plain(lines[start:first]).split()), "options": options, "cut": top is None}
+
+
+def permit(address, pid, talk):
+    text = bottom(address)
+    found = dialog(text)
+    if not found:
+        return {"mode": "pane", "screen": text}
+    part = squash(found["body"])
+    fits = {c["id"]: c["command"] for c in talk(pid, "pending")
+            if part and (squash(c["command"]).endswith(part) if found["cut"] else squash(c["command"]) == part)}
+    tool = next(iter(fits)) if len(fits) == 1 else None
+    seen = json.dumps([tool or found["body"], found["head"], found["question"], found["options"]])
+    options = [{"label": o, "description": "", "preview": ""} for o in found["options"]]
+    return {"mode": "permit", "id": hashlib.sha256(seen.encode()).hexdigest()[:24], "pid": pid,
+            "head": found["head"], "body": fits[tool] if tool else found["body"], "reason": found["reason"], "cut": found["cut"] and not tool,
+            "questions": [{"question": found["question"], "header": "", "multi": False, "options": options, "own": False}]}
+
+
 def ask(address, talk):
     pane = hc_json("get", address)
     status = pane.get("status") or {}
@@ -134,16 +200,51 @@ def ask(address, talk):
     if state == "working":
         return {"mode": "busy"}
     if state == "blocked" and status.get("kind") != "question":
-        return {"mode": "pane", "why": status.get("msg") or "The pane shows a dialog.", "screen": screen(address)}
+        return {"why": status.get("msg") or "The pane shows a dialog.", **permit(address, str(pid), talk)}
     found = talk(str(pid))
     question = found["question"]
     if state == "blocked":
         if not question or question["answer"] is not None:
-            return {"mode": "pane", "why": status.get("msg") or "The question is not in the conversation file.", "screen": screen(address)}
+            return {"mode": "pane", "why": status.get("msg") or "The question is not in the conversation file.", "screen": bottom(address)}
         return {"mode": "menu", "id": question["id"], "questions": [{**q, "own": own_text(q)} for q in question["questions"]], "pid": str(pid)}
     if not found["said"]:
         return {"mode": "pane", "why": "The agent did not write a message yet.", "screen": screen(address)}
     return {"mode": "text", "id": found["said"]["id"], "said": found["said"]["text"], "pid": str(pid)}
+
+
+def allow(address, talk, now, pick):
+    hc("keys", address, str(pick + 1))
+    end = time.monotonic() + CONFIRM
+    while time.monotonic() < end:
+        if ask(address, talk).get("id") != now["id"]:
+            return {"got": now["questions"][0]["options"][pick]["label"]}
+        time.sleep(0.5)
+    raise store.StoreError(f"The pane still shows the question after {CONFIRM} seconds. {OPEN_PANE}")
+
+
+def is_main(where):
+    return (where or "").lower().endswith(" / main")
+
+
+def main_pane(address):
+    pane = hc_json("get", address)
+    program = pane.get("foreground") or {}
+    if pane.get("state") != "live" or not is_main((pane.get("labels") or {}).get("where")):
+        raise store.StoreError("This main thread is closed, or its tab has a new name.")
+    if program.get("name") != "claude" or not program.get("pid"):
+        raise store.StoreError("No agent runs in this pane now.")
+    return (pane.get("status") or {}).get("state"), str(program["pid"])
+
+
+def say(address, text):
+    text = clean_text(text)
+    if main_pane(address)[0] == "blocked":
+        raise store.StoreError("The agent asks a question now. Answer it first.")
+    try:
+        hc("send", address, "--", text)
+    except subprocess.TimeoutExpired:
+        raise store.StoreError("The pane did not take the message in time. Look at the pane before you send it again.")
+    return {"got": text}
 
 
 def answer(address, talk, seen, answers):
@@ -157,6 +258,8 @@ def answer(address, talk, seen, answers):
         hc("send", address, "--", text)
         return {"got": text}
     check(now["questions"], answers)
+    if now["mode"] == "permit":
+        return allow(address, talk, now, answers[0]["pick"][0])
     fill_menu(address, now["questions"], answers)
     end = time.monotonic() + CONFIRM
     while time.monotonic() < end:

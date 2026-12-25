@@ -18,6 +18,8 @@ NOTES = ("handoff.md", "report.md", "task.md", "plan.md", "questions.md", "expec
          "challenge.md", "critic.md", "feedback.md", "pr-body.md")
 NOTE_LIMIT = 200_000
 TALK_LIMIT = 4_000_000
+AGENTS = 20
+CHAT_LIMIT = 40
 PER_TASK = 2
 MARKS = ("open", "tonight", "closed")
 STATES = MARKS + ("started", "failed")
@@ -25,6 +27,10 @@ SAFE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
 class StoreError(Exception):
+    pass
+
+
+class NoMessages(StoreError):
     pass
 
 
@@ -254,16 +260,49 @@ def mark(cid, state):
     return update(cid, state)
 
 
-def talk(pid):
+def tail(path):
+    with open(path, "rb") as f:
+        f.seek(max(0, os.path.getsize(path) - TALK_LIMIT))
+        return f.read().decode("utf-8", "replace").splitlines()
+
+
+def conversation(pid):
     if not re.fullmatch(r"\d{1,10}", pid):
         raise StoreError("bad process id")
     session = (read_json(os.path.join(CLAUDE, "sessions", f"{pid}.json")) or {}).get("sessionId")
-    paths = glob.glob(os.path.join(CLAUDE, "projects", "*", f"{session}.jsonl")) if session and SAFE.match(session) else []
-    if not paths:
+    paths = glob.glob(os.path.join(CLAUDE, "projects", "*", f"{session}.jsonl")) if session and SAFE.match(session) else None
+    if paths is None:
         raise StoreError("The conversation of this pane was not found.")
-    with open(max(paths, key=os.path.getmtime), "rb") as f:
-        f.seek(max(0, os.path.getsize(f.name) - TALK_LIMIT))
-        lines = f.read().decode("utf-8", "replace").splitlines()
+    if not paths:
+        raise NoMessages("This conversation has no messages yet.")
+    return max(paths, key=os.path.getmtime)
+
+
+def pending(pid):
+    path = conversation(pid)
+    agents = glob.glob(os.path.join(glob.escape(path.removesuffix(".jsonl")), "subagents", "**", "*.jsonl"), recursive=True)
+    waiting = {}
+    for file in [path, *sorted(agents, key=os.path.getmtime)[-AGENTS:]]:
+        for line in tail(file):
+            if '"tool_use"' not in line and '"tool_result"' not in line:
+                continue
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            content = (entry.get("message") or {}).get("content")
+            if entry.get("type") not in ("assistant", "user") or not isinstance(content, list):
+                continue
+            for block in content:
+                if block.get("type") == "tool_use" and isinstance((block.get("input") or {}).get("command"), str):
+                    waiting[block["id"]] = block["input"]["command"]
+                elif block.get("type") == "tool_result":
+                    waiting.pop(block.get("tool_use_id"), None)
+    return [{"id": i, "command": c} for i, c in waiting.items()]
+
+
+def talk(pid):
+    lines = tail(conversation(pid))
     question = said = None
     for line in lines:
         try:
@@ -290,6 +329,43 @@ def talk(pid):
     return {"question": question, "said": said}
 
 
+def words(content):
+    if isinstance(content, str):
+        return content.strip()
+    return "\n".join(b.get("text") or "" for b in content or [] if b.get("type") == "text").strip()
+
+
+def typed(entry, text):
+    if not text or entry.get("isMeta") or entry.get("isCompactSummary"):
+        return False
+    origin = entry.get("origin")
+    return origin.get("kind") == "human" if isinstance(origin, dict) else not text.startswith("<")
+
+
+def chat(pid):
+    found = []
+    try:
+        lines = tail(conversation(pid))
+    except NoMessages:
+        return []
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if entry.get("isSidechain"):
+            continue
+        kind, extra = entry.get("type"), entry.get("attachment") or {}
+        text = words((entry.get("message") or {}).get("content"))
+        who = "agent" if kind == "assistant" and text else "you" if kind == "user" and typed(entry, text) else None
+        if kind == "attachment" and extra.get("type") == "queued_command" and extra.get("commandMode") == "prompt":
+            text = words(extra.get("prompt"))
+            who = "you" if typed(extra, text) else None
+        if who:
+            found.append({"id": entry.get("uuid"), "who": who, "text": text, "at": entry.get("timestamp")})
+    return found[-CHAT_LIMIT:]
+
+
 def main(argv):
     if argv[:1] == ["snapshot"] and len(argv) == 1:
         return snapshot()
@@ -299,7 +375,11 @@ def main(argv):
         return mark(argv[1], argv[2])
     if argv[:1] == ["talk"] and len(argv) == 2:
         return talk(argv[1])
-    raise StoreError("usage: store.py snapshot | detail <task> | mark <complaint> <state> | talk <pid>")
+    if argv[:1] == ["pending"] and len(argv) == 2:
+        return pending(argv[1])
+    if argv[:1] == ["chat"] and len(argv) == 2:
+        return chat(argv[1])
+    raise StoreError("usage: store.py snapshot | detail <task> | mark <complaint> <state> | talk <pid> | pending <pid> | chat <pid>")
 
 
 if __name__ == "__main__":
