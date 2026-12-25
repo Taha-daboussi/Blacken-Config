@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "board"))
+import store
+
+
+def output(*cmd):
+    out = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def main_checkout(folder):
+    common = output("git", "-C", folder, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    return os.path.dirname(common) if common else None
+
+
+def space():
+    term = os.environ.get("HC_TERMINAL_ID")
+    if not term or not shutil.which("hc"):
+        return None
+    info = output("hc", "get", term)
+    return (json.loads(info).get("labels") or {}).get("herdr.space") if info else None
+
+
+ap = argparse.ArgumentParser(prog="dispatch-complain", description="File one complaint about what slowed this dispatch task down (a flaky test, a broken script, a stale doc). Max 2 for each task. It shows on the dispatch board.")
+ap.add_argument("title", help="the problem in one line")
+ap.add_argument("--what", required=True, help="what happened, with the exact error")
+ap.add_argument("--reproduce", required=True, help="the commands or steps that show it again")
+ap.add_argument("--cost", required=True, help="what it cost: minutes, retries, tokens")
+ap.add_argument("--dispatch", action="store_true", help="the problem is in the dispatch tools, not in the repo of the task")
+args = ap.parse_args()
+
+task_dir = os.environ.get("DISPATCH_TASK_DIR")
+if not task_dir:
+    sys.exit("dispatch-complain: not in a dispatch pane (DISPATCH_TASK_DIR is not set)")
+folder = store.dispatch_source() if args.dispatch else os.environ.get("DISPATCH_WORKTREE") or os.getcwd()
+main = main_checkout(folder) if folder else None
+if not main:
+    sys.exit(f"dispatch-complain: {folder} is not in a git repo")
+steps = store.read_steps(os.path.join(task_dir, "steps.tsv"))
+step = f"{steps[-1]['n']} {steps[-1]['label']}" if steps else None
+try:
+    record = store.complain(args.title, args.what, args.reproduce, args.cost, os.path.basename(task_dir.rstrip("/")),
+                            os.path.basename(main), main, space(), step)
+except store.StoreError as e:
+    sys.exit(f"dispatch-complain: {e}")
+print(f"dispatch-complain: filed {record['id']} for {record['repo']}. Do not fix it now.")

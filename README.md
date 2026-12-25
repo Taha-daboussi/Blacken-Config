@@ -25,7 +25,7 @@ tools/        the repo scripts and the sync units (systemd, Windows)
     - `herdr-md`, `linear`, `over9k-usage`, `revive`, `space-switcher`, `tmux-prefix`
 - `claude/hooks/session-namer.sh` goes to `~/.claude/hooks`. It names each Claude Code session, for example `DAW-16 E2E test copytrade limit entry`. Herdr shows these names in the agents list.
 - `claude/hooks/shift-left.sh` goes to `~/.claude/hooks`. It is a `Stop` hook. When my last message corrects the agent, the agent must end its reply with a `Shift left:` block: the mistake, a check that catches this class of mistake earlier (a lint rule, test, or hook first; a text rule only when no check fits), the file, and "Add it? yes or no".
-  - A Sonnet call with no tools reads my last message and the agent's reply before it, and answers `correction` true or false (about 2 to 3 s, once per message).
+  - A Sonnet call with no tools reads my last message and the agent's reply before it, and answers `correction` true or false (about 2 to 3 s, once per message). It uses the saved login of the Claude config folder. Claude Code does not pass `CLAUDE_CODE_OAUTH_TOKEN` to hooks, so a machine that has only a token login (pcpc) needs `/login` first.
   - It blocks the stop one time per message. It skips dispatch panes (`DISPATCH_TASK_DIR`), because their mini-retro does the same job.
   - The log is `~/.cache/claude-shift-left/shift-left.log`. When the Sonnet call fails, the session shows a warning and the turn ends with no check.
 - `claude/statusline-command.sh`, `claude/session-summary.sh` and `claude/session-pr.sh` go to `~/.claude`. They make the Claude Code status line under each pane: the folder, the branch, the PR of the pane, and a line `↳ PR #339 · DAWN-295 · <task summary>`.

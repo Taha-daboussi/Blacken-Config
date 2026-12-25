@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+import argparse
+import os
+import subprocess
+import sys
+import time
+
+sys.dont_write_bytecode = True
+here = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(here, "..", "board"))
+import store
+
+RULES = """This is a night task. The user picked these complaints on the dispatch board, so the answer to the task start check is yes: do not wait for it.
+Each complaint is a report from an earlier agent. Reproduce it first. When it does not reproduce, say so in the report and leave it out.
+Fix the root cause of each one, in one PR for all of them.
+Do not merge the PR, also when BLACKFILE.md lets the pane merge. Stop when the PR is ready.
+Risky work waits for the user: a money path, production, a migration, a data delete, a permission or secret, a removed check, a weaker test, or a changed rule. Do not build it. Ask with `dispatch-step <n> <label> --wait "<question>"`."""
+
+
+def prompt(items):
+    parts = [RULES]
+    for c in items:
+        parts.append(f"## Complaint {c['id']}: {c['title']}\n\nWhat happened: {c['what']}\n\nReproduce: {c['reproduce']}\n\n"
+                     f"Cost: {c['cost']}\n\nFrom task: {c['task']}, step {c['step']}, dispatch version {c['version']}")
+    return "\n\n".join(parts)
+
+
+def groups():
+    out = {}
+    for c in store.complaints():
+        if c["state"] == "tonight":
+            out.setdefault((c["main"], c.get("space")), []).append(c)
+    return out
+
+
+ap = argparse.ArgumentParser(prog="dispatch-night", description="Start one dispatch task for each repo with complaints that the user marked \"Fix tonight\" on the dispatch board.")
+ap.add_argument("--dry-run", action="store_true", help="print the tasks, start nothing")
+args = ap.parse_args()
+
+stamp, failed, used = time.strftime("%Y%m%d-%H%M"), 0, {}
+work = groups()
+if not work:
+    print("dispatch-night: no complaint is marked for tonight")
+for (main, space), items in work.items():
+    n = used[main] = used.get(main, 0) + 1
+    slug = f"night-{stamp}" + (f"-{n}" if n > 1 else "")
+    ids = ", ".join(c["id"] for c in items)
+    cmd = [os.path.join(here, "dispatch"), "--type", "be-bug", "--name", slug, "--branch", f"fix/{slug}",
+           "--title", f"Night fixes: {len(items)} complaint{'s' if len(items) > 1 else ''}", "--repo", main, "--prompt", prompt(items)]
+    cmd += ["--space", space] if space else ["--runner", "tmux"]
+    if args.dry_run:
+        print(f"{main}: {slug}: {ids}\n\n{prompt(items)}\n")
+        continue
+    out = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, cwd=main if os.path.isdir(main) else None)
+    if out.returncode:
+        failed += 1
+        why = (out.stderr or out.stdout).strip()[-500:] or f"exit {out.returncode}"
+        print(f"dispatch-night: {main}: {why}", file=sys.stderr)
+        for c in items:
+            store.update(c["id"], "failed", error=why)
+        continue
+    print(f"dispatch-night: {main}: started {slug} for {ids}")
+    for c in items:
+        store.update(c["id"], "started", fix_task=f"{os.path.basename(main)}-{slug}")
+sys.exit(1 if failed else 0)

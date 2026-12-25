@@ -31,34 +31,34 @@ The pane sorts each bug and feature task into one lane (`skill/references/lanes.
 
 ## Agents, models and effort
 
-The pane itself runs plain `claude`, so it uses the default model and effort of the session. The `dispatch` script sets no `--model`. Each role sub-agent has its model and effort in `agents/<name>.md`.
+The pane itself runs plain `claude`, so it uses the default model and effort of the session. The `dispatch` script sets no `--model`. Each role sub-agent has its model and effort in `agents/<name>.md`. `opus` is the alias of the newest Opus, now Opus 5.6.
 
 | # | Step | Who does it | Model | Effort |
 |---|------|-------------|-------|--------|
 | 1 | Intake | the pane | session default | session default |
-| 1 | Investigate (logs, data, memory, library, similar products, repro) | `dispatch-investigator` | Opus | high |
+| 1 | Investigate (logs, data, memory, library, similar products, repro) | `dispatch-investigator` | Opus | medium |
 | 1 | Repro runs | `dispatch-prober` | Sonnet | medium |
-| 2 | Plan | `dispatch-planner` | Opus | high |
+| 2 | Plan | `dispatch-planner` | Opus | medium |
 | 2 | Probes (the plan's experiments) | `dispatch-prober` | Sonnet | medium |
-| 2 | Simpler way check | `dispatch-challenger` | Opus | high |
-| 2 | Plan check | `dispatch-critic` | Opus | high |
+| 2 | Simpler way check | `dispatch-challenger` | Opus | medium |
+| 2 | Plan check | `dispatch-critic` | Opus | medium |
 | 3 | Expected result | `dispatch-spec` | Sonnet | medium |
-| 3 | Expected result check (not in the quick lane) | `dispatch-critic` | Opus | high |
-| 4 | Build (logic and UI) | `dispatch-builder` | Sonnet | high |
-| 4 | Build (logic part of a bug with no plan, or of a money path) | `dispatch-builder` with `model: opus` | Opus | high |
+| 3 | Expected result check (not in the quick lane) | `dispatch-critic` | Opus | medium |
+| 4 | Build (logic and UI) | `dispatch-builder` | Sonnet | medium |
+| 4 | Build (logic part of a bug with no plan, or of a money path) | `dispatch-builder` with `model: opus` | Opus | medium |
 | 5 | Simplify, gate, rule scan | the pane (`/simplify`) | session default | session default |
-| 6 | Review finders A-D, final check | `dispatch-reviewer` | Opus | high |
-| 6 | Run check, re-review, main-changes list | `dispatch-reviewer` with `model: sonnet` | Sonnet (Opus for a money path) | high |
-| 6 | Fixes | `dispatch-builder` | the model of the build of that part | high |
+| 6 | Review finders A-D, final check | `dispatch-reviewer` | Opus | medium |
+| 6 | Run check, re-review, main-changes list | `dispatch-reviewer` with `model: sonnet` | Sonnet (Opus for a money path) | medium |
+| 6 | Fixes | `dispatch-builder` | the model of the build of that part | medium |
 | 7 | Backend e2e | `dispatch-e2e-backend` | Sonnet | medium |
 | 7 | UI e2e runner (desktop and phone) | `dispatch-e2e-ui` | Sonnet | medium |
 | 7 | UI judge | `dispatch-ui-judge` | Sonnet | medium |
 | 8 | Draft PR | the pane | session default | session default |
 | 9 | Manual test | the user and the pane | session default | session default |
 | 10 | Done | the pane | session default | session default |
-| 10 | Knowledge check | `dispatch-knowledge-critic` | Opus | high |
+| 10 | Knowledge check | `dispatch-knowledge-critic` | Opus | medium |
 | learn | Read PR comments | `dispatch-feedback` | Sonnet | medium |
-| learn | Retro | `dispatch-retro` | Opus | high |
+| learn | Retro | `dispatch-retro` | Opus | medium |
 
 The "Models" section of the `BLACKFILE` of a project can override these values. Example: a project can force Opus for every review call.
 
@@ -72,7 +72,7 @@ The "Models" section of the `BLACKFILE` of a project can override these values. 
 - `skills/`: `grilling`, `domain-modeling`, `grill-with-docs`, vendored from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, commit `abeeaf9`)
 - `bin/` goes to `~/.local/bin` (symlinks)
   - `dispatch`: makes the worktree and the task folder, picks or makes the tab, and starts `claude` with the prompt
-  - `dispatch-step`: records the step of a pane (footer, herdr label or tmux window option, step log, ping on wait); in herdr, at step 9 `manual-test` it moves the pane to the Manual Test tab
+  - `dispatch-step`: records the step of a pane (footer, herdr label or tmux window option, step log, ping on wait); in herdr, at step 9 `manual-test` it moves the pane to the Manual Test tab; an executable `custom/step-gate` next to the BLACKFILE of a repo can refuse a step (exit 3)
   - `dispatch-lane`: records the lane of a task (`lane.json`, the label `dispatch.lane`) and counts the real diff of the branch for look 2 (no model)
   - `dispatch-pick-tab`: picks the tab with room for the next pane of a type (`UI Bugs`, `UI Bugs 2`, ...)
   - `dispatch-title`: sets the pane title of the calling task pane (step 8 adds the PR number)
@@ -116,6 +116,38 @@ Each user sets the number (0 means no limit). The first value that exists wins:
 3. The default, 3.
 
 Held tasks are in `~/.local/share/dispatch/queue/<space>/`. A task that fails to start stays there as a `.failed` file, and `dispatch-queue list` shows it.
+
+## The board: tasks of all machines, and complaints
+
+`dispatch-board --open` starts a web page on this computer (`http://127.0.0.1:4180`, `--port` changes it). It shows this computer and each machine of `hc machine ls`:
+
+- the tasks that wait for you, work, or stopped, with the step, the machine, the lane and the time in the step
+- the notes of a task (`handoff.md`, `report.md`, `plan.md`, ...), each with a short version on top, and its step times
+- the dispatch version and the project-files version of each machine, the sync errors, and the queue
+- the complaints of the agents
+
+The page changes two things: the state of a complaint, and the answer to a task that waits for you. It listens only on `127.0.0.1`. It sends `board/store.py` to the other machines through `hc exec`, so they need `python3` and no install.
+
+**Answers.** Open a task in "Waits for you". The page shows the full question of the agent with its options. Pick one or write your own text, and press Enter or *Send the answer*. Shift+Enter starts a new line. The board types the answer in the pane with `hc`, on this computer or on another machine, and shows what the agent got. It types only when the pane still asks the same question. A permission question shows the full command, the reason, and the same options as the pane. The board does not answer the "Trust this folder?" dialog, a menu that someone already started to fill in, or your own text for a question with previews or with more than one answer: for these, open the pane.
+
+**Main threads.** Each open pane in a tab named `Main` has a row at the top of the board, on this computer and on the other machines. Open it to read the last messages (at most 40) and to write to the agent. When the agent works, Claude Code puts your message in its queue. When the agent asks a question, the question replaces the text box. The board finds the pane by its tab name.
+
+**Short versions.** Open a note, and the board shows its main points first. The full text is under *Full note*. `claude` on this computer writes the short versions in the background for the tasks that wait, work, or stopped with an open pane, also when no page is open. It looks for new and changed notes each 30 seconds. A note of another task gets its short version when you open the task (about 3 seconds each, no tools, `claude-sonnet-5-6`; `DISPATCH_SUMMARY_MODEL` changes the model). The board keeps it in `~/.local/state/dispatch/summaries/` and writes a new one only when the note changes. Notes under 500 characters show in full.
+
+**Complaints.** At step 10 an agent files max 2 complaints about what slowed it down (`dispatch-complain`). They stay on the machine of the task, in `~/.local/share/dispatch/complaints/`.
+
+**Night fixes.** Click "Fix tonight" on a complaint. `dispatch-night` then starts one dispatch task for each repo, on the machine of the complaint. That task opens one PR and never merges it. Risky work (money, production, a migration, a delete, a weaker check) waits for you. `dispatch-night --dry-run` prints the tasks and starts nothing.
+
+The timer is off until you turn it on, on each machine that must run night fixes:
+
+```sh
+cp workflows/dispatch/board/systemd/dispatch-night.* ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now dispatch-night.timer
+```
+
+It runs at 02:00. A computer that sleeps at 02:00 runs it when it wakes up.
+
+Tests: `python3 -B -m unittest discover -s workflows/dispatch/board`
 
 ## Project files (private)
 

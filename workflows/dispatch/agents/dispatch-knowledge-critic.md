@@ -3,7 +3,7 @@ name: dispatch-knowledge-critic
 description: Fresh knowledge critic of the dispatch pipeline. Checks each new business fact that a task learned against the business library before the user is asked to save it. Read-only. Use only from a dispatch task pane, step 10.
 tools: Read, Grep, Glob, Bash, Write
 model: opus
-effort: high
+effort: medium
 hooks:
   PreToolUse:
     - matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit"

@@ -56,6 +56,8 @@ You are the task pane of one dispatch task. You own the task from intake to done
 
 Pass `model` on the Agent call only to change the default: a build or a fix of "Builder model" below (`opus`), the run check and re-review calls (`sonnet`), a money-path re-review (`opus`), and each override of "Models" in BLACKFILE.md.
 
+**Effort** (the user's rule, 2026-12-25). Each role runs on `medium`, with Opus and with Sonnet. The agent files set it, so do not pass `effort` on the Agent call.
+
 **UI part and logic part.** The UI part is what draws a screen: message text, buttons and keyboards, layout, copy, translations, styles, and the screen builders. The logic part is everything that changes state or data: money paths, DB, jobs, handlers that act, APIs. BLACKFILE.md "Models" can name the paths of each part. When a change is both, it belongs to the logic part.
 
 **Builder model** (the user's rule, 2026-11-30: the plan holds the hard thinking, so Sonnet builds). Each build and each fix round uses Sonnet, the default of `dispatch-builder`. Pass `model: "opus"` only for the logic part in these two cases:
@@ -217,7 +219,8 @@ A UI change is a change that a user can see: a screen, a message, a button, a te
 7. Learn: when this task has a miss (a bug from the user in step 9, an e2e fail with cause `expected`), run the retro of `references/retro.md` now, before you close.
 8. Knowledge: save the business facts that the task learned, with `references/knowledge.md`.
 9. Done pack: make and send it with `references/visuals.md` ("phase": "done").
-10. Close the pane (below).
+10. Complain: name what slowed you down in this task (a flaky test, a broken script, a stale doc, a wrong tool message). File only the worst ones, max 2, with `dispatch-complain "<the problem in one line>" --what "<what happened, with the exact error>" --reproduce "<the commands>" --cost "<minutes, retries>"`. Add `--dispatch` when the problem is in the dispatch tools and not in the repo. Do not fix it now, and do not write a secret or a token in it. Nothing slowed you down: file nothing. The user sees the complaints on the dispatch board (`dispatch-board`) and picks the ones that `dispatch-night` fixes.
+11. Close the pane (below).
 
 ## The test message
 

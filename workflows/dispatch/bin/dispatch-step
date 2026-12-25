@@ -9,6 +9,9 @@ dispatch-step: record the pipeline step of this dispatch pane.
   dispatch-step --summary [task_dir]
   dispatch-step --show
 
+A repo can hold a step back: an executable custom/step-gate next to its BLACKFILE.md gets <n> <label> <task_dir> <waiting>.
+Exit 3 refuses the step (nothing is recorded); any other exit lets it go on.
+
 It writes $XDG_RUNTIME_DIR/dispatch-state/<terminal>.json (the footer reads it),
 keeps the last step of each pane name in $DISPATCH_STEPS_FILE (default ~/.local/share/dispatch/steps.json,
 survives a reboot; the herdr Linear mod reads it), sets the herdr labels dispatch.step and dispatch.wait (tmux: the window options @dispatch_step and @dispatch_wait),
@@ -62,6 +65,15 @@ waiting=0
 [[ -n $wait_msg ]] && waiting=1
 
 [[ -n $term ]] || { echo "dispatch-step: not in a dispatch pane (DISPATCH_TERM and HC_TERMINAL_ID unset); step $n $label not recorded" >&2; exit 0; }
+if [[ -n $task_dir ]] && index=$("$(dirname "$(readlink -f "$0")")/dispatch-context" --path 2>/dev/null) && [[ -x ${index%/*}/custom/step-gate ]]; then
+  gate=0
+  "${index%/*}/custom/step-gate" "$n" "$label" "$task_dir" "$waiting" >&2 || gate=$?
+  if ((gate == 3)); then
+    echo "dispatch-step: step $n $label refused by ${index%/*}/custom/step-gate; not recorded" >&2
+    exit 3
+  fi
+  ((gate == 0)) || echo "dispatch-step: step-gate broke (exit $gate); step goes on, tell the user" >&2
+fi
 mkdir -p "$state_dir"
 file=$state_dir/$term.json
 prev_msg=$(jq -r '.wait_msg // ""' "$file" 2>/dev/null || true)

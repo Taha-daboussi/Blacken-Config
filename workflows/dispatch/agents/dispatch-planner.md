@@ -3,7 +3,7 @@ name: dispatch-planner
 description: Planning role of the dispatch pipeline. Reads the task, the spec, BLACKFILE.md and the code, finds the facts, proves the facts that a decision depends on with probes that the prober runs, and drafts the plan and the open decisions as a design tree for the pane to ask the user. Read-only on the repo. Use only from a dispatch task pane, step 2.
 tools: Read, Grep, Glob, Bash, WebFetch, Write
 model: opus
-effort: high
+effort: medium
 hooks:
   PreToolUse:
     - matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit"
