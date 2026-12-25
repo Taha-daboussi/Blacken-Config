@@ -17,7 +17,8 @@ else
   rm -rf "$probe"
   body=$(printf '#!/usr/bin/env bash\nexec "%s" "$@"' "$src")
   if [ ! -f "$dest" ] || [ "$(cat "$dest")" != "$body" ]; then
-    [ -e "$dest" ] && cp -a "$dest" "$dest.bak.$(date +%s)"
+    [ -e "$dest" ] && [ ! -L "$dest" ] && cp -a "$dest" "$dest.bak.$(date +%s)"
+    rm -f "$dest"
     printf '%s\n' "$body" >"$dest"
     chmod +x "$dest"
     echo "wrapper $dest -> $src"
