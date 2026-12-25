@@ -43,12 +43,12 @@ The pane itself runs plain `claude`, so it uses the default model and effort of 
 | 2 | Simpler way check | `dispatch-challenger` | Opus | medium |
 | 2 | Plan check | `dispatch-critic` | Opus | medium |
 | 3 | Expected result | `dispatch-spec` | Sonnet | medium |
-| 4 | Build (logic and UI) | `dispatch-builder` | Sonnet | high |
-| 4 | Build (logic part of a bug with no plan, or of a money path) | `dispatch-builder` with `model: opus`, `effort: medium` | Opus | medium |
+| 4 | Build (logic and UI) | `dispatch-builder` | Sonnet | medium |
+| 4 | Build (logic part of a bug with no plan, or of a money path) | `dispatch-builder` with `model: opus` | Opus | medium |
 | 5 | Simplify, gate, rule scan | the pane (`/simplify`) | session default | session default |
 | 6 | Review finders A-D, final check | `dispatch-reviewer` | Opus | medium |
-| 6 | Run check, re-review, main-changes list | `dispatch-reviewer` with `model: sonnet`, `effort: high` | Sonnet (Opus for a money path) | high (medium for Opus) |
-| 6 | Fixes | `dispatch-builder` | the model of the build of that part | high (medium for Opus) |
+| 6 | Run check, re-review, main-changes list | `dispatch-reviewer` with `model: sonnet` | Sonnet (Opus for a money path) | medium |
+| 6 | Fixes | `dispatch-builder` | the model of the build of that part | medium |
 | 7 | Backend e2e | `dispatch-e2e-backend` | Sonnet | medium |
 | 7 | UI e2e runner (desktop and phone) | `dispatch-e2e-ui` | Sonnet | medium |
 | 7 | UI judge | `dispatch-ui-judge` | Sonnet | medium |
