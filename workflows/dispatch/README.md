@@ -31,33 +31,33 @@ The pane sorts each bug and feature task into one lane (`skill/references/lanes.
 
 ## Agents, models and effort
 
-The pane itself runs plain `claude`, so it uses the default model and effort of the session. The `dispatch` script sets no `--model`. Each role sub-agent has its model and effort in `agents/<name>.md`.
+The pane itself runs plain `claude`, so it uses the default model and effort of the session. The `dispatch` script sets no `--model`. Each role sub-agent has its model and effort in `agents/<name>.md`. `opus` is the alias of the newest Opus, now Opus 5.6.
 
 | # | Step | Who does it | Model | Effort |
 |---|------|-------------|-------|--------|
 | 1 | Intake | the pane | session default | session default |
-| 1 | Investigate (logs, data, memory, library, similar products, repro) | `dispatch-investigator` | Opus | high |
+| 1 | Investigate (logs, data, memory, library, similar products, repro) | `dispatch-investigator` | Opus | medium |
 | 1 | Repro runs | `dispatch-prober` | Sonnet | medium |
-| 2 | Plan | `dispatch-planner` | Opus | high |
+| 2 | Plan | `dispatch-planner` | Opus | medium |
 | 2 | Probes (the plan's experiments) | `dispatch-prober` | Sonnet | medium |
-| 2 | Simpler way check | `dispatch-challenger` | Opus | high |
-| 2 | Plan check | `dispatch-critic` | Opus | high |
+| 2 | Simpler way check | `dispatch-challenger` | Opus | medium |
+| 2 | Plan check | `dispatch-critic` | Opus | medium |
 | 3 | Expected result | `dispatch-spec` | Sonnet | medium |
 | 4 | Build (logic and UI) | `dispatch-builder` | Sonnet | high |
-| 4 | Build (logic part of a bug with no plan, or of a money path) | `dispatch-builder` with `model: opus` | Opus | high |
+| 4 | Build (logic part of a bug with no plan, or of a money path) | `dispatch-builder` with `model: opus`, `effort: medium` | Opus | medium |
 | 5 | Simplify, gate, rule scan | the pane (`/simplify`) | session default | session default |
-| 6 | Review finders A-D, final check | `dispatch-reviewer` | Opus | high |
-| 6 | Run check, re-review, main-changes list | `dispatch-reviewer` with `model: sonnet` | Sonnet (Opus for a money path) | high |
-| 6 | Fixes | `dispatch-builder` | the model of the build of that part | high |
+| 6 | Review finders A-D, final check | `dispatch-reviewer` | Opus | medium |
+| 6 | Run check, re-review, main-changes list | `dispatch-reviewer` with `model: sonnet`, `effort: high` | Sonnet (Opus for a money path) | high (medium for Opus) |
+| 6 | Fixes | `dispatch-builder` | the model of the build of that part | high (medium for Opus) |
 | 7 | Backend e2e | `dispatch-e2e-backend` | Sonnet | medium |
 | 7 | UI e2e runner (desktop and phone) | `dispatch-e2e-ui` | Sonnet | medium |
 | 7 | UI judge | `dispatch-ui-judge` | Sonnet | medium |
 | 8 | Draft PR | the pane | session default | session default |
 | 9 | Manual test | the user and the pane | session default | session default |
 | 10 | Done | the pane | session default | session default |
-| 10 | Knowledge check | `dispatch-knowledge-critic` | Opus | high |
+| 10 | Knowledge check | `dispatch-knowledge-critic` | Opus | medium |
 | learn | Read PR comments | `dispatch-feedback` | Sonnet | medium |
-| learn | Retro | `dispatch-retro` | Opus | high |
+| learn | Retro | `dispatch-retro` | Opus | medium |
 
 The "Models" section of the `BLACKFILE` of a project can override these values. Example: a project can force Opus for every review call.
 

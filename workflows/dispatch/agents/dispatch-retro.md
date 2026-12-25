@@ -3,7 +3,7 @@ name: dispatch-retro
 description: Fresh miss analysis of the dispatch pipeline. For one problem that a person found after a pipeline step said done, finds which step had to catch it, why it missed, and the strongest mitigation, and writes the eval case. Use only from a dispatch task pane or a retro task.
 tools: Read, Grep, Glob, Bash, Write, WebFetch
 model: opus
-effort: high
+effort: medium
 hooks:
   PreToolUse:
     - matcher: "Bash"

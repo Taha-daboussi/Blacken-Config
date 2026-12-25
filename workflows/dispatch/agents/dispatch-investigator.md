@@ -3,7 +3,7 @@ name: dispatch-investigator
 description: Investigation role of the dispatch pipeline. Before the plan and any code, studies one bug or feature from every side (the task, logs and errors, read-only data, project memory, the business library, similar products, the code and its history) and writes investigation.md. For a bug, it writes the repro as a probe that dispatch-prober runs, and writes repro.md. Read-only on the repo. Use only from a dispatch task pane, step 1.
 tools: Read, Grep, Glob, Bash, WebFetch, Write
 model: opus
-effort: high
+effort: medium
 hooks:
   PreToolUse:
     - matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit"

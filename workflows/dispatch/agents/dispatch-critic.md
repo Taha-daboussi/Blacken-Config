@@ -3,7 +3,7 @@ name: dispatch-critic
 description: Fresh plan critic of the dispatch pipeline. Checks plan.md against the task and the spec as a staff engineer, and reports gaps that affect correctness or scope. Read-only. Use only from a dispatch task pane, step 2.
 tools: Read, Grep, Glob, Bash, Write
 model: opus
-effort: high
+effort: medium
 hooks:
   PreToolUse:
     - matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit"

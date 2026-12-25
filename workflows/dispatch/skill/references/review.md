@@ -34,7 +34,7 @@ This is the only merge rule of the task. Steps 8.1 and 10.1 of `references/pipel
 1. `git fetch origin`. Note the base before the merge: `base=$(git merge-base HEAD origin/<default>)`. When `git rev-list --count HEAD..origin/<default>` prints 0, `main` has nothing new: write an empty list (item 4) and go on with the next step of the caller.
 2. `git merge origin/<default>`. Merge, never rebase, because the branch is pushed. Fix each conflict on the branch.
 3. Run the gate and the scoped tests of BLACKFILE.md. A red result goes to `dispatch-builder` as a fix round ("Fix rounds" in `references/pipeline.md`). Push. Range: `origin/<default>...HEAD`. Note the head SHA.
-4. List what `main` changed since the base (`git diff <base> origin/<default>`) in the files and packages that the branch changes or calls: each changed or new function, and each new check that `main` added to a function (a minimum, a limit, a role check, a state check). For each one, name the branch code that calls it, and the branch code that is a second path for the same action and does not call it (an Edit, Retry, Resume or Import next to a Create or Buy that `main` changed). Write the list to `review/main-changes.md`. Finder A reads it. A list of only the called functions is often empty and misses the second paths. The pane does not read the diff for this: start one `dispatch-reviewer` with role `main changes` and `model: "sonnet"`, with the base, `origin/<default>`, and the files that the branch changes; it writes the list.
+4. List what `main` changed since the base (`git diff <base> origin/<default>`) in the files and packages that the branch changes or calls: each changed or new function, and each new check that `main` added to a function (a minimum, a limit, a role check, a state check). For each one, name the branch code that calls it, and the branch code that is a second path for the same action and does not call it (an Edit, Retry, Resume or Import next to a Create or Buy that `main` changed). Write the list to `review/main-changes.md`. Finder A reads it. A list of only the called functions is often empty and misses the second paths. The pane does not read the diff for this: start one `dispatch-reviewer` with role `main changes`, `model: "sonnet"` and `effort: "high"`, with the base, `origin/<default>`, and the files that the branch changes; it writes the list.
 5. Only in steps 8.1 and 10.1 (in step 6 all finders run next): when `git patch-id` of `origin/<default>...HEAD` is the same as at the reviewed head and item 2 had no conflicts, the earlier review still holds: skip this item. Else, when the list is not empty, or item 2 had conflicts, start one `dispatch-reviewer`, role `finder A`, on the range `origin/<default>...HEAD` with the list and the SHA of the merge commit (it checks the conflict fixes too). A P0 or P1: steps 2 to 4 below.
 
 ## Step 1: Find
@@ -70,7 +70,7 @@ Every finder: "the answer is real, so the result is right" does not disprove a c
 ## Step 2: Merge and run again
 
 1. Read the reports. Name the root of each finding (`REVIEW.md` section 5), and merge the findings with the same root. Compare each root with the roots of the findings of earlier rounds. A match reopens the earlier finding (`REVIEW.md` section 4, re-review step 6). Set each level by `REVIEW.md` section 3.
-2. For each P0 or P1, start one `dispatch-reviewer` with role `run check` and `model: "sonnet"`, all at the same time. Give it the command of the finding, the output that the scope needs, and `<task folder>/review-wt`, not the reasoning. It runs the command one more time at the head and returns "confirmed" with the output, or "not shown".
+2. For each P0 or P1, start one `dispatch-reviewer` with role `run check`, `model: "sonnet"` and `effort: "high"`, all at the same time. Give it the command of the finding, the output that the scope needs, and `<task folder>/review-wt`, not the reasoning. It runs the command one more time at the head and returns "confirmed" with the output, or "not shown".
 3. Keep the confirmed P0 and P1, and the P2 and P3 that the fix policy fixes. Each other P2 and P3 goes to the "Follow-ups" list for the PR body. A finding with no run does not block: it goes to "Needs verification" (`REVIEW.md` section 3).
 4. Each `R` line that the finder reports as not removed: look for its line under "Decisions" in `handoff.md`. No line: add it to the PR body section "Risks against main" and ask the user (`dispatch-step 6 review --wait`).
 
@@ -78,7 +78,7 @@ No findings: go to step 5.
 
 ## Step 3: Fix
 
-1. Send the blocking findings to `dispatch-builder` as a fix round, with the report paths. For many findings in separate files, start one builder for each group of files, at the same time, and tell each one its files only. Each group gets Sonnet, the default; a group with a logic-part finding gets `model: "opus"` only in a case of "Builder model" (`references/pipeline.md`).
+1. Send the blocking findings to `dispatch-builder` as a fix round, with the report paths. For many findings in separate files, start one builder for each group of files, at the same time, and tell each one its files only. Each group gets Sonnet, the default; a group with a logic-part finding gets `model: "opus"` and `effort: "medium"` only in a case of "Builder model" (`references/pipeline.md`).
 2. The builder confirms each finding first, and declines a finding that is not valid with the reason in the commit message.
 3. Run the gate and the scoped tests one time. Push.
 
@@ -86,7 +86,7 @@ No findings: go to step 5.
 
 Only a fixed P0 or P1 starts a re-review (`REVIEW.md` section 4). A fix of only text gets none. When `git patch-id` of the change is the same as at the reviewed head, the earlier result holds.
 
-Start one `dispatch-reviewer`, role `re-review`, `model: "sonnet"` (`"opus"` when a fix touches a money path). Give it the range `<head before the fixes>..HEAD` and the earlier reports. Make `review-wt` again at the new head ("Run proof"). It gives each earlier finding a state, reviews the fix commits with the callers of each changed function, and reports new P0 and P1 only, each with its root and its run. A new finding with the root of an earlier finding reopens that finding.
+Start one `dispatch-reviewer`, role `re-review`, `model: "sonnet"` and `effort: "high"` (`"opus"` and `"medium"` when a fix touches a money path). Give it the range `<head before the fixes>..HEAD` and the earlier reports. Make `review-wt` again at the new head ("Run proof"). It gives each earlier finding a state, reviews the fix commits with the callers of each changed function, and reports new P0 and P1 only, each with its root and its run. A new finding with the root of an earlier finding reopens that finding.
 
 A reopened finding: stop, `dispatch-step 6 review --wait "same root again"`, and give the user the root, each place that depends on it, and a fix at the design level. A new P0 or P1: do steps 2 to 4 again. After 3 rounds with a P0 or P1, or by the other stop rules of `REVIEW.md` section 4, stop: `dispatch-step 6 review --wait "review not converged"`, and give the open items and the trade-off to the user.
 
