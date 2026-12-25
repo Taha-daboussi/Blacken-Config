@@ -366,6 +366,16 @@ def chat(pid):
     return found[-CHAT_LIMIT:]
 
 
+def chats(pids):
+    out = {}
+    for pid in pids:
+        try:
+            out[pid] = {"messages": chat(pid)}
+        except (StoreError, OSError) as e:
+            out[pid] = {"error": str(e)}
+    return out
+
+
 def main(argv):
     if argv[:1] == ["snapshot"] and len(argv) == 1:
         return snapshot()
@@ -377,9 +387,9 @@ def main(argv):
         return talk(argv[1])
     if argv[:1] == ["pending"] and len(argv) == 2:
         return pending(argv[1])
-    if argv[:1] == ["chat"] and len(argv) == 2:
-        return chat(argv[1])
-    raise StoreError("usage: store.py snapshot | detail <task> | mark <complaint> <state> | talk <pid> | pending <pid> | chat <pid>")
+    if argv[:1] == ["chats"] and len(argv) > 1:
+        return chats(argv[1:])
+    raise StoreError("usage: store.py snapshot | detail <task> | mark <complaint> <state> | talk <pid> | pending <pid> | chats <pid>...")
 
 
 if __name__ == "__main__":

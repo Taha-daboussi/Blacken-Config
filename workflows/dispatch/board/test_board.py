@@ -259,6 +259,7 @@ class Talk(Base):
 
     def test_unknown_process(self):
         for pid in ("7", "../42"):
+            self.assertIn("error", store.chats([pid])[pid])
             for read in (store.talk, store.pending, store.chat):
                 with self.assertRaises(store.StoreError):
                     read(pid)
@@ -485,6 +486,91 @@ class Mains(unittest.TestCase):
         self.assertEqual([(m["id"], m["repo"], m["status"]) for m in got], [("main-t1", "shop", "waiting")])
 
 
+class Talks(unittest.TestCase):
+    def setUp(self):
+        old = server.run_store, panes.main_pane, server.CHAT_FRESH
+        self.addCleanup(lambda: (setattr(server, "run_store", old[0]), setattr(panes, "main_pane", old[1]), setattr(server, "CHAT_FRESH", old[2])))
+        self.said, self.reads, self.broken, self.gate = {"1": "hi", "2": "yo"}, [], {}, threading.Event()
+        self.gate.set()
+        panes.main_pane = self.main_pane
+        server.run_store = self.run_store
+        self.board = server.Board()
+        self.addCleanup(self.finish)
+        mains = [{"name": m, "error": None, "data": {"tasks": [], "mains": [{"id": f"main-t{p}", "terminal": f"t{p}", "machine": m, "status": "idle"}]}}
+                 for m, p in (("here", 1), ("far", 2))]
+        self.board.state = {"machines": mains, "at": time.time() + 999, "errors": []}
+
+    def finish(self):
+        self.gate.set()
+        while self.board.hearing:
+            time.sleep(0.01)
+
+    def main_pane(self, address):
+        if address in self.broken:
+            raise store.StoreError(self.broken[address])
+        return "working", address[-1]
+
+    def run_store(self, machine, what, *pids):
+        self.reads.append((machine, what, *pids))
+        if machine == "far":
+            self.gate.wait(5)
+        if machine in self.broken:
+            raise store.StoreError(self.broken[machine])
+        return {p: {"messages": [{"id": p, "who": "you", "text": self.said[p]}]} for p in pids}
+
+    def until(self, test):
+        end = time.monotonic() + 5
+        while not test(self.board.talks()):
+            self.assertLess(time.monotonic(), end, self.board.talks())
+            time.sleep(0.01)
+        return self.board.talks()
+
+    def text(self, out, key):
+        return [m["text"] for m in out["chats"].get(key, {}).get("messages", [])]
+
+    def test_a_slow_machine_does_not_hold_the_page_or_the_other_chats(self):
+        self.gate.clear()
+        start = time.monotonic()
+        self.board.talks()
+        self.assertLess(time.monotonic() - start, 0.5)
+        out = self.until(lambda o: self.text(o, "here/main-t1") == ["hi"])
+        self.assertNotIn("far/main-t2", out["chats"])
+        self.board.hearing["far"] -= 20
+        self.assertEqual(self.board.talks()["late"], {"far": 20})
+        self.gate.set()
+        out = self.until(lambda o: self.text(o, "far/main-t2") == ["yo"])
+        self.assertEqual(out["chats"]["far/main-t2"]["status"], "working")
+        self.assertEqual(len([r for r in self.reads if r[0] == "far"]), 1)
+
+    def test_the_page_gets_the_chats_again_only_after_a_change(self):
+        server.CHAT_FRESH = 0
+        out = self.until(lambda o: len(o["chats"]) == 2)
+        self.assertNotIn("chats", self.board.talks(str(out["version"])))
+        self.said["1"] = "new"
+        self.until(lambda o: self.text(o, "here/main-t1") == ["new"])
+        self.assertIn("chats", self.board.talks(str(out["version"])))
+
+    def test_a_failed_read_shows_why_and_keeps_the_messages(self):
+        server.CHAT_FRESH = 0
+        self.until(lambda o: len(o["chats"]) == 2)
+        self.broken = {"t1": "This main thread is closed.", "far": "no route"}
+        out = self.until(lambda o: all(c["error"] for c in o["chats"].values()))
+        self.assertEqual({k: c["error"] for k, c in out["chats"].items()}, {"here/main-t1": "This main thread is closed.", "far/main-t2": "no route"})
+        self.assertEqual((self.text(out, "here/main-t1"), self.text(out, "far/main-t2")), (["hi"], ["yo"]))
+        self.broken = {}
+        self.until(lambda o: not any(c["error"] for c in o["chats"].values()))
+
+    def test_a_sent_message_is_read_without_the_wait(self):
+        server.CHAT_FRESH = 60
+        self.until(lambda o: len(o["chats"]) == 2)
+        old = panes.say
+        self.addCleanup(setattr, panes, "say", old)
+        panes.say = lambda address, text: self.said.update({"1": text}) or {"got": text}
+        self.board.say("here", "main-t1", "ship it")
+        self.until(lambda o: self.text(o, "here/main-t1") == ["ship it"])
+        self.assertEqual([r[0] for r in self.reads].count("far"), 1)
+
+
 class Web(Base):
     def setUp(self):
         super().setUp()
@@ -584,6 +670,24 @@ class Web(Base):
         board.failed[("here", "shop-a")] = (0, "")
         self.claude("echo Good.")
         self.assertEqual((rounds("idle"), board.failed), (4, {}))
+
+    def test_a_task_gets_a_new_stamp_when_its_notes_or_steps_change(self):
+        board = server.Board()
+        self.addCleanup(setattr, server, "remote_machines", server.remote_machines)
+        self.addCleanup(setattr, server, "terminals", server.terminals)
+        server.remote_machines, server.terminals = list, dict
+        stamp = lambda: board.collect()["machines"][0]["data"]["tasks"][0]["stamp"]
+        self.task("shop-a", (100, 1, "intake", 0))
+        note = self.write("data/dispatch/shop-a/plan.md", "a")
+        seen = [stamp()]
+        self.assertEqual(stamp(), seen[0])
+        os.utime(note, (5, 5))
+        seen.append(stamp())
+        board.built[("here", "shop-a", "plan.md")] = 5
+        seen.append(stamp())
+        self.task("shop-a", (100, 1, "intake", 0), (200, 2, "plan", 0))
+        seen.append(stamp())
+        self.assertEqual(len(set(seen)), 4)
 
     def test_a_failed_summary_shows_why_and_is_not_saved(self):
         self.write("data/dispatch/shop-a/handoff.md", "text")

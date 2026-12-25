@@ -216,7 +216,8 @@ const GROUPS = [
 ]
 const KEYS = 'Enter sends the answer. Shift+Enter starts a new line.'
 const STATE_TEXT = { open: 'Open', tonight: 'Fix tonight', started: 'Fix started', failed: 'Night start failed', closed: 'Closed' }
-const sent = new Map(), chats = new Map(), drafts = new Map()
+const sent = new Map(), drafts = new Map(), details = new Map()
+let chats = {}, version = '', late = {}, hover = 0
 let state = null, view = location.hash === '#complaints' ? 'complaints' : 'tasks', shown = '', problem = '', opened = null
 const folds = new Set()
 
@@ -264,7 +265,7 @@ function machineCard(m) {
 function taskRow(t) {
   const bar = el('span', { class: 'steps', 'aria-hidden': 'true' })
   for (let i = 1; i <= 10; i++) bar.append(el('i', { class: i === t.n ? 'on now' : i < t.n ? 'on' : '' }))
-  return el('button', { class: `row ${t.status}`, 'data-key': `${t.machine}/${t.id}`, onclick: () => openTask(t) },
+  return el('button', { class: `row ${t.status}`, 'data-key': `${t.machine}/${t.id}`, onpointerenter: () => { hover = setTimeout(notes, 60, t) }, onpointerleave: () => clearTimeout(hover), onclick: () => openTask(t) },
     el('span', {},
       el('span', { class: 'name' }, t.title), el('br'),
       el('span', { class: 'sub' }, [t.repo, t.where, t.lane && `${t.lane} lane`].filter(Boolean).join(' · ')),
@@ -521,6 +522,36 @@ function threads(key) {
   if (focus) box.querySelector(`[data-thread="${CSS.escape(focus)}"]`)?.focus()
 }
 
+async function hear() {
+  try {
+    const out = await call(`/api/chats?seen=${version}`)
+    late = out.late
+    if (out.chats) {
+      version = out.version
+      chats = out.chats
+      if (state) live()
+    }
+    opened?.show?.()
+  } catch (e) {
+    opened?.show?.(e.message)
+  }
+}
+
+function live() {
+  for (const t of online().flatMap(m => m.data.mains)) t.status = chats[`${t.machine}/${t.id}`]?.status || t.status
+  if (opened?.key) threads(opened.key)
+}
+
+function notes(t) {
+  const key = `${t.machine}/${t.id}`, old = details.get(key)
+  if (!t.has_folder || old && old.stamp === t.stamp) return old
+  const now = { stamp: t.stamp, out: null }
+  now.wait = call(`/api/task?${new URLSearchParams({ machine: t.machine, task: t.id })}`).then(out => now.out = out)
+  now.wait.catch(() => { if (details.get(key) === now) details.delete(key) })
+  details.set(key, now)
+  return now
+}
+
 function openMain(t) {
   const d = $('#detail'), key = `${t.machine}/${t.id}`, mine = opened = { key }
   const ask = el('div', { id: 'reply' }), list = el('div', { class: 'chat' }, el('div', { class: 'load', role: 'status', 'aria-label': 'Reading the messages' }, Array.from({ length: 6 }, () => el('i'))))
@@ -541,31 +572,28 @@ function openMain(t) {
     list.append(busy)
     if (end) page.scrollTop = page.scrollHeight
   }
-  let messages = chats.get(key) || []
-  const read = async () => {
-    try {
-      const out = await call(`/api/chat?${new URLSearchParams({ machine: t.machine, task: t.id })}`)
-      if (opened !== mine) return
-      messages = out.messages
-      chats.set(key, messages)
-      draw(messages)
-      const end = page.scrollHeight - page.scrollTop - page.clientHeight < 80, works = out.status === 'working'
-      if (works !== busy.classList.contains('busy')) {
-        busy.className = works ? 'busy' : ''
-        busy.textContent = works ? 'Working…' : ''
-        if (end) page.scrollTop = page.scrollHeight
-      }
-      const blocked = out.status === 'waiting'
-      form.hidden = blocked
-      if (blocked && !asking) reply({ ...t, title: place(t) }, ask, mine).then(() => { page.scrollTop = page.scrollHeight })
-      if (!blocked) ask.replaceChildren()
-      asking = blocked
-      if (note.dataset.read) { note.textContent = ''; delete note.dataset.read }
-    } catch (e) {
-      if (opened !== mine) return
-      note.textContent = `Could not read the messages: ${e.message}`
-      note.dataset.read = '1'
+  let messages = []
+  const warn = why => {
+    if (why) { note.textContent = why; note.dataset.read = '1' }
+    else if (note.dataset.read) { note.textContent = ''; delete note.dataset.read }
+  }
+  mine.show = failed => {
+    const chat = chats[key], home = state.machines.find(m => m.name === t.machine), why = failed || home?.error || chat?.error
+    warn(why ? `Could not read the messages: ${why}` : !home?.data.mains.some(x => x.id === t.id) ? 'This main thread is closed.' : late[t.machine] ? `${label(t.machine)} does not answer for ${late[t.machine]} s. The messages can be old.` : '')
+    if (!chat || chat.error && !chat.messages.length) return
+    messages = chat.messages
+    draw(messages)
+    const end = page.scrollHeight - page.scrollTop - page.clientHeight < 80, works = chat.status === 'working'
+    if (works !== busy.classList.contains('busy')) {
+      busy.className = works ? 'busy' : ''
+      busy.textContent = works ? 'Working…' : ''
+      if (end) page.scrollTop = page.scrollHeight
     }
+    const blocked = chat.status === 'waiting'
+    form.hidden = blocked
+    if (blocked && !asking) reply({ ...t, title: place(t) }, ask, mine).then(() => { page.scrollTop = page.scrollHeight })
+    if (!blocked) ask.replaceChildren()
+    asking = blocked
   }
   const form = el('form', { id: 'say', onkeydown: e => {
     if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.target !== text) return
@@ -603,14 +631,8 @@ function openMain(t) {
   threads(key)
   text.value = drafts.get(key) || ''
   grow()
-  if (messages.length) draw(messages)
+  mine.show()
   text.focus()
-  const loop = async () => {
-    if (opened !== mine) return
-    if (!last || !document.hidden) await read()
-    setTimeout(loop, 3000)
-  }
-  loop()
 }
 
 async function openTask(t) {
@@ -628,10 +650,8 @@ async function openTask(t) {
   }
   if (!t.has_folder) return body.replaceChildren(el('p', { class: 'empty' }, 'This pane has no task folder, so it has no notes.'))
   try {
-    const r = await fetch(`/api/task?${new URLSearchParams({ machine: t.machine, task: t.id })}`)
-    const out = await r.json()
+    const ready = notes(t), out = ready.out || await ready.wait
     if (opened !== mine) return
-    if (!r.ok) throw new Error(out.error)
     const text = el('pre'), short = el('div', { id: 'short', role: 'status' }), full = el('details', {}, el('summary', {}, 'Full note'), text), tabs = el('div', { class: 'tabs' })
     let picked = null
     const pick = (note, b) => {
@@ -700,11 +720,12 @@ async function load() {
     const out = await r.json()
     if (!r.ok) throw new Error(out.error)
     state = out
-    if (opened?.key) threads(opened.key)
+    live()
     const now = JSON.stringify(out.machines.map(m => ({ ...m, data: m.data && { ...m.data, now: 0 } })))
     if (now !== shown || Date.now() - render.at > 60000) { shown = now; render.at = Date.now(); render() }
     $('#fresh').textContent = `Read at ${new Date(out.at * 1000).toLocaleTimeString()}`
     $('#fresh').className = ''
+    for (const t of online().flatMap(m => m.data.tasks)) if (['waiting', 'working', 'idle'].includes(t.status)) notes(t)
   } catch (e) {
     $('#fresh').textContent = `Not updated: ${e.message}. Is dispatch-board running?`
     $('#fresh').className = 'bad'
@@ -720,9 +741,11 @@ let pressedOutside = false
 panel.addEventListener('close', () => { if (!panel.open) opened = null })
 panel.addEventListener('pointerdown', e => { pressedOutside = outside(e) })
 panel.addEventListener('click', e => { if (pressedOutside && outside(e)) panel.close() })
+const listen = beat => (document.hidden && beat || !opened?.key && beat % 10 ? Promise.resolve() : hear()).finally(() => setTimeout(listen, 1000, beat + 1))
 load()
+listen(0)
 setInterval(() => document.hidden || load(), 10000)
-document.addEventListener('visibilitychange', () => document.hidden || load())
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { load(); hear() } })
 </script>
 </body>
 </html>
