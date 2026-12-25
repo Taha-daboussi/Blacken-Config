@@ -107,6 +107,11 @@ def task_cost(folder):
     return round(sum(costs.values()), 2) if costs else None
 
 
+def note_times(folder):
+    paths = {f: os.path.join(folder, f) for f in NOTES}
+    return {f: os.path.getmtime(p) for f, p in paths.items() if os.path.isfile(p)}
+
+
 def tasks():
     records = read_json(os.path.join(DATA, "steps.json")) or {}
     by_folder, loose = {}, []
@@ -135,7 +140,7 @@ def tasks():
                     "wait_msg": rec.get("wait_msg") if last["waiting"] and same else "",
                     "since": last["at"], "started": rows[0]["at"], "terminal": rec.get("terminal"),
                     "type": meta.get("type"), "branch": meta.get("branch"), "version": meta.get("version"),
-                    "lane": lane.get("lane"), "cost": task_cost(folder), "has_folder": True})
+                    "lane": lane.get("lane"), "cost": task_cost(folder), "has_folder": True, "files": note_times(folder)})
     for key, rec in loose:
         cwd = re.split(r"[/\\]", rec.get("cwd") or "")[-1]
         out.append({"id": key, "repo": next((r for r in repos if cwd == r or cwd.startswith(r + "-")), cwd or None),

@@ -121,13 +121,15 @@ Held tasks are in `~/.local/share/dispatch/queue/<space>/`. A task that fails to
 `dispatch-board --open` starts a web page on this computer (`http://127.0.0.1:4180`, `--port` changes it). It shows this computer and each machine of `hc machine ls`:
 
 - the tasks that wait for you, work, or stopped, with the step, the machine, the lane and the time in the step
-- the notes of a task (`handoff.md`, `report.md`, `plan.md`, ...) and its step times
+- the notes of a task (`handoff.md`, `report.md`, `plan.md`, ...), each with a short version on top, and its step times
 - the dispatch version and the project-files version of each machine, the sync errors, and the queue
 - the complaints of the agents
 
 The page changes two things: the state of a complaint, and the answer to a task that waits for you. It listens only on `127.0.0.1`. It sends `board/store.py` to the other machines through `hc exec`, so they need `python3` and no install.
 
 **Answers.** Open a task in "Waits for you". The page shows the full question of the agent with its options. Pick one or write your own text, and press Enter or *Send the answer*. Shift+Enter starts a new line. The board types the answer in the pane with `hc`, on this computer or on another machine, and shows what the agent got. It types only when the pane still asks the same question. It does not answer a permission dialog, a menu that someone already started to fill in, or your own text for a question with previews or with more than one answer: for these, open the pane.
+
+**Short versions.** Open a note, and the board shows its main points first. The full text is under *Full note*. `claude` on this computer writes the short versions in the background for the tasks that wait, work, or stopped with an open pane, also when no page is open. It looks for new and changed notes each 30 seconds. A note of another task gets its short version when you open the task (about 3 seconds each, no tools, `claude-sonnet-5-6`; `DISPATCH_SUMMARY_MODEL` changes the model). The board keeps it in `~/.local/state/dispatch/summaries/` and writes a new one only when the note changes. Notes under 500 characters show in full.
 
 **Complaints.** At step 10 an agent files max 2 complaints about what slowed it down (`dispatch-complain`). They stay on the machine of the task, in `~/.local/share/dispatch/complaints/`.
 

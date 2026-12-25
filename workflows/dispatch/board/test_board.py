@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BIN = os.path.join(HERE, "..", "bin")
@@ -16,6 +17,7 @@ sys.path.insert(0, HERE)
 import panes
 import server
 import store
+import summary
 
 
 class Base(unittest.TestCase):
@@ -27,10 +29,11 @@ class Base(unittest.TestCase):
         for k in ("HC_TERMINAL_ID", "DISPATCH_TASK_DIR", "DISPATCH_WORKTREE"):
             self.env.pop(k, None)
         old = dict(os.environ)
-        self.addCleanup(lambda: (os.environ.clear(), os.environ.update(old), importlib.reload(store)))
+        self.addCleanup(lambda: (os.environ.clear(), os.environ.update(old), importlib.reload(store), importlib.reload(summary)))
         os.environ.clear()
         os.environ.update(self.env)
         importlib.reload(store)
+        importlib.reload(summary)
         self.repo = f"{self.root}/shop"
         subprocess.run(["git", "init", "-q", self.repo], check=True)
         self.write("config/dispatch/shop/BLACKFILE.md", "x")
@@ -372,6 +375,82 @@ class Web(Base):
             self.assertEqual(self.call("POST", "/api/complaint", body, X_Dispatch_Board="1")[0], 400)
         self.assertEqual(self.call("GET", "/api/task?machine=here&task=..%2Fx")[0], 400)
         self.assertEqual(self.call("GET", "/api/ask?machine=here&task=..%2Fx")[0], 400)
+
+    def claude(self, script):
+        path = self.write("fake/claude", f"#!/bin/sh\necho run >> {self.root}/runs\n{script}\n")
+        os.chmod(path, 0o755)
+        os.environ["PATH"] = f"{self.root}/fake:{self.env['PATH']}"
+
+    def runs(self):
+        return len((store.read_text(f"{self.root}/runs") or "").splitlines())
+
+    def short(self, **other):
+        code, body = self.call("POST", "/api/summary", {"machine": "here", "task": "shop-a", "note": "handoff.md", **other}, X_Dispatch_Board="1")
+        return code, json.loads(body)
+
+    def test_a_summary_is_written_once_for_each_text_of_a_note(self):
+        self.claude("cat; env | grep -E '^(HC_|CLAUDECODE)'; echo \"$@\"")
+        os.environ.update(HC_TERMINAL_ID="t1", CLAUDECODE="1")
+        self.write("data/dispatch/shop-a/handoff.md", "first text")
+        with ThreadPoolExecutor(3) as pool:
+            code, body = list(pool.map(lambda _: self.short(), range(3)))[0]
+        self.assertEqual((code, self.runs()), (200, 1))
+        self.assertTrue(body["short"].startswith("<note>\nfirst text\n</note>-p --model"), body)
+        self.assertIn("--tools  --restricted --strict-mcp-config", body["short"])
+        note, = json.loads(self.call("GET", "/api/task?machine=here&task=shop-a")[1])["notes"]
+        self.assertEqual(note["short"], body["short"])
+        self.write("data/dispatch/shop-a/handoff.md", "second text")
+        note, = json.loads(self.call("GET", "/api/task?machine=here&task=shop-a")[1])["notes"]
+        self.assertIsNone(note["short"])
+        self.assertIn("second text", self.short()[1]["short"])
+        self.assertEqual(self.runs(), 2)
+
+    def test_notes_of_live_tasks_get_a_summary_without_a_click(self):
+        self.claude("echo Good.")
+        old = time.time() - 60
+        for name, text in (("handoff.md", "a" * 600), ("plan.md", "b" * 600), ("task.md", "tiny")):
+            os.utime(self.write(f"data/dispatch/shop-a/{name}", text), (old, old))
+        self.write("data/dispatch/shop-a/report.md", "c" * 600)
+        self.task("shop-a", (100, 1, "intake", 0))
+        board = server.Board()
+
+        def rounds(status, count=1):
+            for _ in range(count):
+                snap = store.snapshot()
+                snap["tasks"][0]["status"] = status
+                board.files = {("here", "shop-a"): snap["tasks"][0].pop("files")}
+                board.state = {"machines": [{"name": "here", "data": snap}], "at": time.time(), "errors": []}
+                for job in board.new_notes():
+                    board.build(job)
+            return self.runs()
+        self.assertEqual(rounds("done"), 0)
+        self.assertEqual(rounds("working", 2), 2)
+        self.assertEqual({n["name"]: n["short"] for n in board.detail("here", "shop-a")["notes"]},
+                         {"handoff.md": "Good.", "plan.md": "Good.", "task.md": None, "report.md": None})
+        self.claude("echo 'usage limit reached'; exit 1")
+        os.utime(self.write("data/dispatch/shop-a/handoff.md", "d" * 600), (old + 5, old + 5))
+        self.assertEqual(rounds("waiting", 2), 3)
+        self.assertEqual(board.failed[("here", "shop-a")][1], "usage limit reached")
+        board.failed[("here", "shop-a")] = (0, "")
+        self.claude("echo Good.")
+        self.assertEqual((rounds("idle"), board.failed), (4, {}))
+
+    def test_a_failed_summary_shows_why_and_is_not_saved(self):
+        self.write("data/dispatch/shop-a/handoff.md", "text")
+        self.claude("echo 'usage limit reached'; exit 1")
+        self.assertEqual(self.short(), (502, {"error": "usage limit reached"}))
+        self.claude("exit 0")
+        self.assertEqual(self.short()[0], 502)
+        self.claude("echo Good.")
+        self.assertEqual(self.short(), (200, {"short": "Good."}))
+
+    def test_a_summary_needs_a_real_note_and_the_header(self):
+        self.claude("echo Good.")
+        self.assertEqual(self.call("POST", "/api/summary", {"machine": "here", "task": "shop-a", "note": "handoff.md"})[0], 403)
+        for other in ({"note": "steps.tsv"}, {"note": "../x"}, {"task": "../x"}, {"machine": "none"}):
+            self.assertEqual(self.short(**other)[0], 400)
+        self.assertEqual(self.short()[0], 502)
+        self.assertEqual(self.runs(), 0)
 
     def test_an_answer_goes_only_to_a_task_that_waits(self):
         body = {"machine": "here", "task": "shop-a", "id": "q1", "answers": [{"pick": [0]}]}
