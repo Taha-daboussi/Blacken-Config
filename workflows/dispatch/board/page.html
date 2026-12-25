@@ -98,13 +98,59 @@ pre { font: 13px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywher
 #reply label:has(:checked) { border-color: var(--work); }
 #reply label > :nth-child(n+3) { grid-column: 2; }
 #reply label pre { overflow-x: auto; white-space: pre; }
-.chat { padding: 16px 20px; }
-.msg { margin: 0 0 14px; padding: 0 0 0 12px; border-left: 3px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
-.msg.you { border-color: var(--work); background: var(--bg); padding: 8px 12px; border-radius: 0 6px 6px 0; }
-.msg b { display: block; font-size: 13px; color: var(--dim); font-weight: 600; }
-#say { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); padding: 12px 20px 16px; }
-#say p { margin: 0 0 8px; }
-#reply textarea, #say textarea { width: 100%; box-sizing: border-box; min-height: 64px; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; resize: vertical; }
+dialog.talk {
+  --bg: light-dark(#ffffff, #30302e);
+  --panel: light-dark(#faf9f5, #262624);
+  --line: light-dark(#e3e0d6, #41403c);
+  --text: light-dark(#141413, #f5f4ee);
+  --dim: light-dark(#6e6c64, #a8a69c);
+  --work: light-dark(#c15f3c, #d97757);
+  --said: light-dark(#f0eee6, #141413);
+  font-size: 16px; line-height: 1.65;
+}
+dialog.talk[open] { display: flex; flex-direction: column; }
+.talk .top { z-index: 1; border: 0; align-items: center; padding: 12px 20px; }
+.talk .top h2 { display: inline; font-size: 15px; }
+.talk .top .sub { margin-left: 8px; }
+.talk #reply:not(:empty) { width: min(720px, 100% - 32px); margin: 0 auto 24px; border-radius: 16px; font-size: 15px; line-height: 1.5; }
+.chat { flex: 1 0 auto; width: min(760px, 100%); margin: 0 auto; padding: 16px 20px 24px; }
+.msg { overflow-wrap: anywhere; }
+.msg.agent { margin: 0 0 20px; }
+.msg.you { width: fit-content; max-width: 80%; margin: 28px 0 28px auto; padding: 10px 16px; border-radius: 18px; background: var(--said); white-space: pre-wrap; }
+.msg.wait { opacity: .6; margin-bottom: 4px; }
+.hint { margin: 0 0 24px; text-align: right; font-size: 13px; color: var(--dim); }
+.msg.agent > :first-child { margin-top: 0; }
+.msg.agent > :last-child { margin-bottom: 0; }
+.msg p, .msg ul, .msg ol, .msg pre, .msg blockquote, .msg .wide { margin: 0 0 12px; }
+.msg h3, .msg h4 { margin: 22px 0 8px; font-size: 18px; line-height: 1.35; }
+.msg h4 { font-size: 16px; }
+.msg ul, .msg ol { padding-left: 26px; }
+.msg li { margin-bottom: 5px; }
+.msg li > p, .msg li > ul, .msg li > ol { margin: 5px 0; }
+.msg code { font-size: .86em; padding: 2px 5px; border-radius: 5px; background: var(--said); }
+.msg pre { padding: 12px 14px; border-radius: 10px; background: var(--said); white-space: pre; overflow-x: auto; }
+.msg pre code { padding: 0; background: none; font-size: inherit; }
+.msg blockquote { padding-left: 14px; border-left: 3px solid var(--line); color: var(--dim); }
+.msg hr { border: 0; border-top: 1px solid var(--line); margin: 20px 0; }
+.msg a { color: var(--work); }
+.msg .wide { overflow-x: auto; }
+.msg table { margin: 0; font-size: 15px; }
+.msg td, .msg th { padding: 7px 14px 7px 0; vertical-align: top; }
+.msg th { font-weight: 600; }
+.busy { display: flex; align-items: center; gap: 10px; color: var(--dim); font-size: 14px; }
+.busy::before { content: "✻"; color: var(--work); font-size: 20px; line-height: 1; animation: beat 1.6s ease-in-out infinite; }
+@keyframes beat { 50% { opacity: .35; transform: scale(.8); } }
+@media (prefers-reduced-motion: reduce) { .busy::before { animation: none; } }
+#say { position: sticky; bottom: 0; background: var(--panel); padding: 0 16px 16px; }
+#say > * { width: min(720px, 100%); margin: 0 auto; }
+#say > p { margin-bottom: 8px; }
+#say > p:empty { display: none; }
+.box { display: flex; align-items: flex-end; gap: 8px; padding: 8px 8px 8px 18px; border: 1px solid var(--line); border-radius: 22px; background: var(--bg); box-shadow: 0 2px 12px rgb(0 0 0 / .08); }
+.box:focus-within { border-color: var(--dim); }
+.box textarea { flex: 1; min-width: 0; height: 36px; max-height: 40vh; padding: 5px 0; border: 0; outline: 0; resize: none; background: none; color: inherit; font: inherit; line-height: 26px; }
+.box textarea::placeholder { color: var(--dim); }
+.box button { flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; font-size: 19px; line-height: 1; }
+#reply textarea { width: 100%; box-sizing: border-box; min-height: 64px; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; resize: vertical; }
 @media (max-width: 760px) {
   header, main { padding-left: 14px; padding-right: 14px; }
   .row { grid-template-columns: minmax(0, 1fr) auto; }
@@ -380,14 +426,71 @@ function points(short) {
     dots.length && el('ul', {}, dots.map(bullet)), ...you.map(l => el('p', { class: 'you' }, el('b', {}, 'You: '), l.slice(4).trim()))].filter(Boolean)
 }
 
-const rich = text => text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/).map((part, i) =>
-  i % 2 ? part[0] === '*' ? el('strong', {}, part.slice(2, -2)) : el('code', {}, part.slice(1, -1)) : part)
+const INLINE = /`([^`\n]+)`|\*\*(?=\S)([^\n]+?)(?<=\S)\*\*|~~(?=\S)([^\n]+?)(?<=\S)~~|(?<![\w*])([*_])(?=\S)([^*_\n]+?)(?<=\S)\4(?![\w*])|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()`]*[^\s<>()`.,;:!?'"*])/g
+const FENCE = /^\s*(```+|~~~+)/, HEADING = /^(#{1,6})\s+(.+)$/, LINE = /^\s*([-*_])(\s*\1){2,}\s*$/
+const ITEM = /^(\s*)([-*•+]|\d+[.)])\s+(.*)$/, RULER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
+const depth = line => line.match(/^\s*/)[0].length
+
+function inline(text) {
+  const out = []
+  let at = 0
+  for (const m of text.matchAll(INLINE)) {
+    const [all, code, bold, gone, , slant, name, link, bare] = m
+    out.push(text.slice(at, m.index), code ? el('code', {}, code) : bold ? el('strong', {}, inline(bold)) : gone ? el('s', {}, inline(gone)) : slant ? el('em', {}, inline(slant))
+      : el('a', { href: link || bare, target: '_blank', rel: 'noopener noreferrer' }, name || bare))
+    at = m.index + all.length
+  }
+  return [...out, text.slice(at)]
+}
+
+const cells = line => line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(c => inline(c.trim().replaceAll('\\|', '|')))
+const isTable = (line, next) => line.includes('|') && next !== undefined && next.includes('|') && RULER.test(next)
+const starts = (line, next) => FENCE.test(line) || HEADING.test(line) || LINE.test(line) || ITEM.test(line) || /^\s*>/.test(line) || isTable(line, next)
+
+function listBlock(lines) {
+  const base = depth(lines[0]), first = lines[0].match(ITEM)[2], items = []
+  for (const line of lines) {
+    const m = line.match(ITEM)
+    if (m && m[1].length <= base + 1) items.push([m[3]])
+    else items.at(-1).push(line)
+  }
+  return el(/\d/.test(first) ? 'ol' : 'ul', { start: /\d/.test(first) && parseInt(first) !== 1 && parseInt(first) }, items.map(([head, ...rest]) => {
+    const cut = Math.min(...rest.filter(l => l.trim()).map(depth))
+    return el('li', {}, inline(head), rest.some(l => l.trim()) && markdown(rest.map(l => l.slice(cut)).join('\n')))
+  }))
+}
+
+function markdown(text) {
+  const lines = text.replaceAll('\t', '    ').split('\n'), out = []
+  const take = more => { const got = [lines.shift()]; while (lines.length && more(lines[0], lines[1])) got.push(lines.shift()); return got }
+  while (lines.length) {
+    const line = lines[0], fence = line.match(FENCE), title = line.match(HEADING)
+    if (!line.trim()) lines.shift()
+    else if (fence) {
+      const [, ...code] = take(l => !(l.trim().startsWith(fence[1]) && !l.trim().replaceAll(fence[1][0], '')))
+      lines.shift()
+      out.push(el('pre', { tabindex: 0 }, el('code', {}, code.map(l => l.slice(Math.min(depth(line), depth(l)))).join('\n'))))
+    } else if (title) { lines.shift(); out.push(el(title[1].length < 3 ? 'h3' : 'h4', {}, inline(title[2]))) }
+    else if (LINE.test(line)) { lines.shift(); out.push(el('hr')) }
+    else if (isTable(line, lines[1])) {
+      const [head, , ...body] = take(l => l.includes('|'))
+      out.push(el('div', { class: 'wide' }, el('table', {}, el('thead', {}, el('tr', {}, cells(head).map(c => el('th', {}, c)))), el('tbody', {}, body.map(b => el('tr', {}, cells(b).map(c => el('td', {}, c))))))))
+    } else if (/^\s*>/.test(line)) out.push(el('blockquote', {}, markdown(take(l => /^\s*>/.test(l)).map(l => l.replace(/^\s*> ?/, '')).join('\n'))))
+    else if (ITEM.test(line)) {
+      const base = depth(line), number = /^\s*\d/.test(line)
+      out.push(listBlock(take((l, next) => l.trim() ? depth(l) > base + 1 || ITEM.test(l) && !LINE.test(l) && /^\s*\d/.test(l) === number
+        : next !== undefined && (depth(next) > base + 1 || ITEM.test(next) && /^\s*\d/.test(next) === number))))
+    } else out.push(el('p', {}, take((l, next) => l.trim() && !starts(l, next)).flatMap((l, i) => [i > 0 && el('br'), ...inline(l.trim())])))
+  }
+  return out
+}
 
 function openMain(t) {
   const d = $('#detail'), key = `${t.machine}/${t.id}`, mine = opened = {}
   const ask = el('div', { id: 'reply' }), list = el('div', { class: 'chat' }, el('p', { class: 'empty' }, 'Reading the messages…'))
-  const text = el('textarea', { 'aria-label': 'Your message', placeholder: 'Enter sends the message. Shift+Enter starts a new line.' })
-  const note = el('p', { class: 'bad', role: 'alert' }), send = el('button', { class: 'go' }, 'Send'), now = el('span', { class: 'sub', role: 'status' })
+  const text = el('textarea', { 'aria-label': 'Your message', placeholder: `Message ${place(t)}`, rows: 1, title: 'Enter sends the message. Shift+Enter starts a new line.', oninput: () => grow() })
+  const note = el('p', { class: 'bad', role: 'alert' }), send = el('button', { class: 'go', 'aria-label': 'Send', title: 'Send' }, '↑'), busy = el('div', { role: 'status' })
+  const grow = () => { text.style.height = '36px'; text.style.height = `${text.scrollHeight}px` }
   let last = '', asking = false
   const draw = messages => {
     const left = (sent.get(key) || []).filter(s => !messages.some(m => m.who === 'you' && m.text === s.text && !s.before.has(m.id)))
@@ -396,9 +499,10 @@ function openMain(t) {
     if (look === last) return
     const end = !last || d.scrollHeight - d.scrollTop - d.clientHeight < 80
     last = look
-    list.replaceChildren(...messages.map(m => el('div', { class: `msg ${m.who}` }, el('b', {}, `${m.who === 'you' ? 'You' : 'Agent'} · ${m.at ? clock(Date.parse(m.at) / 1000) : ''}`), m.who === 'agent' ? rich(m.text) : m.text)),
-      ...left.map(s => el('div', { class: 'msg you' }, el('b', {}, 'You · sent, the agent did not read it yet'), s.text)))
+    list.replaceChildren(...messages.map(m => el('div', { class: `msg ${m.who}`, title: m.at && clock(Date.parse(m.at) / 1000) }, m.who === 'agent' ? markdown(m.text) : m.text)),
+      ...left.flatMap(s => [el('div', { class: 'msg you wait' }, s.text), el('p', { class: 'hint' }, 'Sent. The agent did not read it yet.')]))
     if (!list.children.length) list.append(el('p', { class: 'empty' }, 'This thread has no messages.'))
+    list.append(busy)
     if (end) d.scrollTop = d.scrollHeight
   }
   let messages = []
@@ -408,7 +512,12 @@ function openMain(t) {
       if (opened !== mine) return
       messages = out.messages
       draw(messages)
-      now.textContent = `To: ${place(t)}. ${out.status === 'working' ? 'It works now and reads your message after its current step.' : ''}`
+      const end = d.scrollHeight - d.scrollTop - d.clientHeight < 80, works = out.status === 'working'
+      if (works !== busy.classList.contains('busy')) {
+        busy.className = works ? 'busy' : ''
+        busy.textContent = works ? 'Working…' : ''
+        if (end) d.scrollTop = d.scrollHeight
+      }
       const blocked = out.status === 'waiting'
       form.hidden = blocked
       if (blocked && !asking) reply({ ...t, title: place(t) }, ask, mine).then(() => { d.scrollTop = d.scrollHeight })
@@ -435,6 +544,7 @@ function openMain(t) {
       const out = await call('/api/say', { machine: t.machine, task: t.id, text: text.value })
       if (!/^[/!]/.test(out.got)) sent.set(key, [...sent.get(key) || [], { text: out.got, before }])
       text.value = ''
+      grow()
       if (opened === mine) { draw(messages); d.scrollTop = d.scrollHeight }
       load()
     } catch (e) {
@@ -442,9 +552,10 @@ function openMain(t) {
       note.textContent = `Not sent: ${e.message}`
     }
     send.disabled = false
-  } }, note, text, el('div', { class: 'acts' }, send, now))
+  } }, note, el('div', { class: 'box', onclick: () => text.focus() }, text, send))
+  d.className = 'talk'
   d.replaceChildren(el('div', { class: 'top' },
-    el('div', {}, el('h2', { id: 'dtitle' }, `Main thread of ${place(t)}`), el('span', { class: 'sub' }, `Pane ${t.terminal}`)),
+    el('div', {}, el('h2', { id: 'dtitle' }, t.repo), el('span', { class: 'sub' }, `${label(t.machine)} · pane ${t.terminal}`)),
     el('button', { onclick: () => d.close() }, 'Close')), list, ask, form)
   d.showModal()
   text.focus()
@@ -459,6 +570,7 @@ function openMain(t) {
 async function openTask(t) {
   const d = $('#detail'), ask = el('div', { id: 'reply' }), body = el('div', { class: 'body' }, el('p', { class: 'empty' }, 'Reading the notes…'))
   const mine = opened = {}
+  d.className = ''
   d.replaceChildren(el('div', { class: 'top' },
     el('div', {}, el('h2', { id: 'dtitle' }, t.title),
       el('span', { class: 'sub' }, [t.repo, label(t.machine), t.branch, t.version && `dispatch ${t.version}`, t.cost && `$${t.cost}`].filter(Boolean).join(' · '))),
