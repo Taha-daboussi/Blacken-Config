@@ -3,7 +3,7 @@ name: dispatch-challenger
 description: Fresh approach challenger of the dispatch pipeline. Reads the task and the planner's plan.md, and looks for a simpler or better way to reach the same goal before any question or code. Gives keep or replace with the evidence. Read-only. Use only from a dispatch task pane, step 2, right after the planner.
 tools: Read, Grep, Glob, Bash, WebFetch, Write
 model: opus
-effort: high
+effort: medium
 hooks:
   PreToolUse:
     - matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit"

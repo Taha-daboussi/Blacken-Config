@@ -18,7 +18,7 @@ CLAUDE.md, the project CLAUDE.md and the SessionStart text of dispatch-context a
 
 Options:
   --runs <n>          runs for each case (default 3)
-  --model <model>     the pane model (default claude-opus-5-5, or DISPATCH_LANE_EVAL_MODEL)
+  --model <model>     the pane model (default claude-opus-5-6, or DISPATCH_LANE_EVAL_MODEL)
   --effort <level>    the effort level (default: the CLI default)
   --skill <dir>       the skill folder to test (a draft); default: the installed skill
   --config <dir>      a config root to use in place of the config at the task start (a draft)
@@ -45,7 +45,7 @@ live=${XDG_CONFIG_HOME:-$HOME/.config}/dispatch
 claude_home=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 skill=${DISPATCH_SKILL_DIR:-$claude_home/skills/dispatch}
 claude_bin=${DISPATCH_LANE_EVAL_CLAUDE:-claude}
-model=${DISPATCH_LANE_EVAL_MODEL:-claude-opus-5-5}
+model=${DISPATCH_LANE_EVAL_MODEL:-claude-opus-5-6}
 effort= runs=3 config= now= assets_root= budget=20 run_budget=2 jobs=3 out= dry=
 cases=()
 while (($#)); do
