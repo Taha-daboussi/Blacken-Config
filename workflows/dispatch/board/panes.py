@@ -222,6 +222,31 @@ def allow(address, talk, now, pick):
     raise store.StoreError(f"The pane still shows the question after {CONFIRM} seconds. {OPEN_PANE}")
 
 
+def is_main(where):
+    return (where or "").lower().endswith(" / main")
+
+
+def main_pane(address):
+    pane = hc_json("get", address)
+    program = pane.get("foreground") or {}
+    if pane.get("state") != "live" or not is_main((pane.get("labels") or {}).get("where")):
+        raise store.StoreError("This main thread is closed, or its tab has a new name.")
+    if program.get("name") != "claude" or not program.get("pid"):
+        raise store.StoreError("No agent runs in this pane now.")
+    return (pane.get("status") or {}).get("state"), str(program["pid"])
+
+
+def say(address, text):
+    text = clean_text(text)
+    if main_pane(address)[0] == "blocked":
+        raise store.StoreError("The agent asks a question now. Answer it first.")
+    try:
+        hc("send", address, "--", text)
+    except subprocess.TimeoutExpired:
+        raise store.StoreError("The pane did not take the message in time. Look at the pane before you send it again.")
+    return {"got": text}
+
+
 def answer(address, talk, seen, answers):
     now = ask(address, talk)
     if now.get("id") != seen:

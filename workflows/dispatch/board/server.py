@@ -16,6 +16,7 @@ import summary
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOCAL = "here"
 FRESH = 15
+PANE_STATUS = {"blocked": "waiting", "working": "working"}
 TIMEOUT = panes.TIMEOUT
 EVERY = 30
 QUIET = 20
@@ -36,7 +37,7 @@ def terminals():
     for t in panes.hc_json("ls")["terminals"]:
         machine, _, address = t["address"].rpartition("/")
         if t.get("state") == "live":
-            live[(machine or LOCAL, address)] = {"status": t.get("status"), "where": t.get("where")}
+            live[(machine or LOCAL, address)] = {"status": t.get("status"), "where": t.get("where"), "agent": t.get("agent")}
     return live
 
 
@@ -82,6 +83,12 @@ def attach_live(machine, snap, live):
     return snap
 
 
+def main_threads(machine, live):
+    return [{"id": f"main-{a}", "terminal": a, "machine": machine, "repo": p["where"].rpartition(" / ")[0], "where": p["where"],
+             "pane": True, "status": PANE_STATUS.get(p["status"], "idle")}
+            for (m, a), p in sorted(live.items()) if m == machine and p["agent"] == "claude-code" and panes.is_main(p["where"])]
+
+
 class Board:
     def __init__(self):
         self.lock = threading.Lock()
@@ -112,6 +119,7 @@ class Board:
                 return row
             try:
                 row["data"] = attach_live(m["name"], run_store(m["name"], "snapshot"), live)
+                row["data"]["mains"] = main_threads(m["name"], live)
             except (store.StoreError, OSError, subprocess.TimeoutExpired) as e:
                 row["error"] = str(e)
             return row
@@ -207,7 +215,7 @@ class Board:
 
     def task(self, state, machine, name):
         for m in state["machines"]:
-            for t in m["data"]["tasks"] if m["name"] == machine and m["data"] else []:
+            for t in m["data"]["tasks"] + m["data"].get("mains", []) if m["name"] == machine and m["data"] else []:
                 if t["id"] == name:
                     return t
         return None
@@ -224,6 +232,27 @@ class Board:
             t = self.task(self.state, machine, name)
             if t:
                 t.update(status="working", waiting=False, wait_msg="")
+
+    def thread(self, machine, name):
+        t = self.task(self.get(), machine, name)
+        if not t or not name.startswith("main-"):
+            raise store.StoreError("This main thread is closed.")
+        return t, t["terminal"] if machine == LOCAL else f"{machine}/{t['terminal']}"
+
+    def chat(self, machine, name):
+        t, address = self.thread(machine, name)
+        state, pid = panes.main_pane(address)
+        t["status"] = PANE_STATUS.get(state, "idle")
+        return {"status": t["status"], "messages": run_store(machine, "chat", pid)}
+
+    def say(self, machine, name, text):
+        if not self.typing.acquire(blocking=False):
+            raise store.StoreError("The board sends another answer now. Try again in a few seconds.")
+        try:
+            return panes.say(self.thread(machine, name)[1], text)
+        finally:
+            self.stale = True
+            self.typing.release()
 
     def ask(self, machine, name):
         address = self.pane(machine, name)
@@ -286,11 +315,12 @@ def handler(board, port):
                     return self.reply(200, f.read(), "text/html")
             if url.path == "/api/state":
                 return self.answer(board.get)
-            if url.path in ("/api/task", "/api/ask"):
+            if url.path in ("/api/task", "/api/ask", "/api/chat"):
                 machine, task = query.get("machine", ""), query.get("task", "")
                 if not board.known(machine) or not store.SAFE.match(task):
                     return self.reply(400, {"error": "unknown machine or bad task name"})
-                return self.answer((lambda: board.ask(machine, task)) if url.path == "/api/ask" else lambda: board.detail(machine, task))
+                work = {"/api/task": board.detail, "/api/ask": board.ask, "/api/chat": board.chat}[url.path]
+                return self.answer(lambda: work(machine, task))
             return self.reply(404, {"error": "not found"})
 
         def do_POST(self):
@@ -299,7 +329,7 @@ def handler(board, port):
                 return self.reply(403, {"error": "wrong host or origin"})
             if self.headers.get("X-Dispatch-Board") != "1":
                 return self.reply(403, {"error": "the X-Dispatch-Board header is missing"})
-            if self.path not in ("/api/complaint", "/api/answer", "/api/summary"):
+            if self.path not in ("/api/complaint", "/api/answer", "/api/summary", "/api/say"):
                 return self.reply(404, {"error": "not found"})
             size = self.headers.get("Content-Length") or "0"
             if not re.fullmatch(r"\d{1,5}", size):
@@ -309,6 +339,8 @@ def handler(board, port):
                 machine = str(body["machine"])
                 if self.path == "/api/answer":
                     task, seen, answers = str(body["task"]), str(body["id"]), [dict(a) for a in body["answers"]]
+                elif self.path == "/api/say":
+                    task, text = str(body["task"]), str(body["text"])
                 elif self.path == "/api/summary":
                     task, note = str(body["task"]), str(body["note"])
                 else:
@@ -321,9 +353,11 @@ def handler(board, port):
                 if not store.SAFE.match(task) or note not in store.NOTES:
                     return self.reply(400, {"error": "bad task or note name"})
                 return self.answer(lambda: board.short(machine, task, note))
-            if self.path == "/api/answer":
+            if self.path in ("/api/answer", "/api/say"):
                 if not store.SAFE.match(task):
                     return self.reply(400, {"error": "bad task name"})
+                if self.path == "/api/say":
+                    return self.answer(lambda: board.say(machine, task, text))
                 return self.answer(lambda: board.reply(machine, task, seen, answers))
             if not store.SAFE.match(cid) or state not in store.MARKS:
                 return self.reply(400, {"error": "bad complaint id or bad state"})

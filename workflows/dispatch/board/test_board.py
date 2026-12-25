@@ -238,9 +238,28 @@ class Talk(Base):
         self.talk(run("a", "make a"), done("a"), run("b", "make b"), {**run("e", "make e"), "type": "api-request-blob"})
         self.assertEqual(store.pending("42"), [{"id": "b", "command": "make b"}, {"id": "d", "command": "make d"}])
 
+    def test_chat_has_only_what_a_person_and_the_agent_wrote(self):
+        human = {"kind": "human"}
+        user = lambda i, content, **more: {"type": "user", "uuid": i, "message": {"content": content}, **more}
+        queued = lambda i, origin, mode="prompt": {"type": "attachment", "uuid": i, "attachment": {"type": "queued_command", "commandMode": mode, "origin": origin, "prompt": [{"type": "text", "text": i}]}}
+        say = {"type": "assistant", "uuid": "a1", "timestamp": "T", "message": {"content": [{"type": "text", "text": "Done"}]}}
+        self.talk(user("u1", "ship it", origin=human), user("u2", [{"type": "text", "text": "look"}, {"type": "image"}]), say,
+                  {"type": "assistant", "uuid": "a2", "message": {"content": [{"type": "tool_use", "id": "x", "name": "Bash", "input": {}}]}}, {**say, "uuid": "a3", "isSidechain": True},
+                  user("u3", [{"type": "tool_result", "tool_use_id": "x", "content": "x"}]), user("u4", "hook", isMeta=True), user("u5", "sum", isCompactSummary=True),
+                  user("u6", "<command-name>/clear</command-name>"), user("u7", "note", origin={"kind": "task-notification"}),
+                  queued("q1", human), queued("q2", {"kind": "task-notification"}, "task-notification"), queued("q3", {"kind": "task-notification"}))
+        self.assertEqual([(m["id"], m["who"], m["text"]) for m in store.chat("42")],
+                         [("u1", "you", "ship it"), ("u2", "you", "look"), ("a1", "agent", "Done"), ("q1", "you", "q1")])
+
+    def test_a_new_thread_has_no_messages(self):
+        self.write("claude/sessions/43.json", json.dumps({"sessionId": "s-2"}))
+        self.assertEqual(store.chat("43"), [])
+        with self.assertRaisesRegex(store.StoreError, "no messages yet"):
+            store.talk("43")
+
     def test_unknown_process(self):
         for pid in ("7", "../42"):
-            for read in (store.talk, store.pending):
+            for read in (store.talk, store.pending, store.chat):
                 with self.assertRaises(store.StoreError):
                     read(pid)
 
@@ -418,6 +437,52 @@ class Permits(unittest.TestCase):
         for view in (" Trust this folder?\n ❯ No, exit\n   Yes, I trust this folder\n esc to cancel", WHOLE.replace("❯", " "), WHOLE.replace("esc to cancel", "")):
             got = self.ask(PermitPane(view))
             self.assertEqual((got["mode"], got["why"], got["screen"]), ("pane", "permission prompt", view))
+
+
+class MainPane:
+    def __init__(self, state="idle", where="shop / Main", program="claude", slow=False):
+        self.state, self.where, self.program, self.slow, self.sent = state, where, program, slow, []
+
+    def hc(self, *args):
+        if args[0] == "get":
+            return json.dumps({"state": "live", "labels": {"where": self.where}, "foreground": {"pid": 42, "name": self.program}, "status": {"state": self.state}})
+        if self.slow:
+            raise subprocess.TimeoutExpired("hc", 1)
+        self.sent.append(args)
+        return "{}"
+
+
+class Mains(unittest.TestCase):
+    setUp = Answers.setUp
+
+    def say(self, pane, text="  ship it\nplease "):
+        panes.hc = pane.hc
+        return panes.say("t1", text)
+
+    def test_a_message_goes_to_the_main_pane(self):
+        for state in ("idle", "working", "done"):
+            pane = MainPane(state)
+            self.assertEqual(self.say(pane), {"got": "ship it\nplease"})
+            self.assertEqual(pane.sent, [("send", "t1", "--", "ship it\nplease")])
+
+    def test_a_message_that_must_not_go(self):
+        for pane, why in ((MainPane("blocked"), "asks a question"), (MainPane(where="shop / UI Bugs"), "new name"),
+                          (MainPane(program="zsh"), "No agent runs"), (MainPane(slow=True), "in time")):
+            with self.assertRaisesRegex(store.StoreError, why):
+                self.say(pane)
+            self.assertEqual(pane.sent, [])
+        for text in ("", "  ", "a\x1b[A"):
+            pane = MainPane()
+            with self.assertRaises(store.StoreError):
+                self.say(pane, text)
+            self.assertEqual(pane.sent, [])
+
+    def test_only_main_tabs_with_an_agent_are_listed(self):
+        pane = {"status": "blocked", "where": "shop / Main", "agent": "claude-code"}
+        live = {("here", "t1"): pane, ("here", "t2"): {**pane, "agent": None}, ("here", "t3"): {**pane, "where": "shop / Setup"},
+                ("here", "t4"): {**pane, "where": None}, ("far", "t1"): pane}
+        got = server.main_threads("here", live)
+        self.assertEqual([(m["id"], m["repo"], m["status"]) for m in got], [("main-t1", "shop", "waiting")])
 
 
 class Web(Base):
