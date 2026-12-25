@@ -1,0 +1,434 @@
+#!/usr/bin/env -S uv run --quiet --no-project --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["playwright==1.66.1"]
+# ///
+"""Run the UI steps of a dispatch task from one script, with no AI, and save the evidence of one side.
+
+The script is <task>/ui-steps.py. It holds one function for each step of expected.md:
+
+    @step(1, "Open /collections/sale", area="page")
+    def open_sale(page, base):
+        page.goto(base + "/collections/sale")
+
+    @step(2, "Tap Filter & sort", area="role=dialog", changed=True, only="phone")
+    def open_filters(page, base):
+        page.get_by_role("button", name="Filter & sort").click()
+
+area: "page" (the whole page), "screen" (the visible part), or a Playwright selector.
+changed: the step has a line marked "← changed", so it also gets the theme shots.
+only: "desktop" or "phone", when the step belongs to one pass.
+def theme(page, name): optional, for an app that does not follow prefers-color-scheme.
+
+It writes the files of references/e2e-ui.md: <NN>.png, .dom.txt, .ocr.txt, .errors.json, .layout.json
+(phone), <NN>.<theme>.png and .dom.txt (after sides), <NN>.view.png (area "page"), and run.json.
+A step that fails stops the run: <NN>.tree.txt then holds the elements of the page.
+Needs: uv, tesseract, and chromium or google-chrome.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import Error, sync_playwright
+
+SIDES = ("before", "after", "before-phone", "after-phone")
+PREFETCH_HEADERS = ("next-router-prefetch", "purpose", "sec-purpose")
+QUIET, STILL_CAP, ACTION_CAP, POLL = 0.5, 15.0, 15.0, 50
+
+WATCH_JS = """
+window.__dxChanged = performance.now();
+new MutationObserver(() => { window.__dxChanged = performance.now(); })
+  .observe(document, {subtree: true, childList: true, characterData: true});
+"""
+
+STILL_JS = """() => {
+  if (document.readyState !== 'complete') return {quiet: 0, why: 'the page still loads'};
+  if (document.querySelector('[aria-busy=true]')) return {quiet: 0, why: 'aria-busy'};
+  const moving = document.getAnimations().filter(a => a.playState === 'running'
+    && a.effect && a.effect.getComputedTiming().endTime !== Infinity);
+  if (moving.length) return {quiet: 0, why: 'an animation runs'};
+  const waiting = [...document.images].filter(i => {
+    const r = i.getBoundingClientRect();
+    return !i.complete && r.width && r.bottom > 0 && r.top < innerHeight;
+  });
+  if (waiting.length) return {quiet: 0, why: 'an image still loads'};
+  if (document.fonts.status !== 'loaded') return {quiet: 0, why: 'a font still loads'};
+  return {quiet: (performance.now() - window.__dxChanged) / 1000, why: 'the page still changes'};
+}"""
+
+SCROLL_JS = """async () => {
+  const pause = () => new Promise(r => setTimeout(r, 60));
+  const x = scrollX, y = scrollY;
+  for (let top = 0; top < document.documentElement.scrollHeight; top += innerHeight) {
+    scrollTo({top, behavior: 'instant'});
+    await pause();
+  }
+  scrollTo({left: x, top: y, behavior: 'instant'});
+  await pause();
+}"""
+
+IMAGES_JS = """() => [...document.images].filter(i => !i.complete && i.getBoundingClientRect().width).length"""
+
+LAYOUT_JS = """() => {
+  const d = document.documentElement;
+  return {width: d.clientWidth, scrollWidth: d.scrollWidth, scale: visualViewport.scale,
+          sideScroll: d.scrollWidth > d.clientWidth + 1};
+}"""
+
+TEXT_JS = """root => {
+  const items = [], width = document.documentElement.clientWidth;
+  const tidy = s => (s || '').replace(/\\s+/g, ' ').trim();
+  const seen = el => {
+    if (!el.checkVisibility({opacityProperty: true, visibilityProperty: true})) return false;
+    for (let e = el; e && e !== document.body; e = e.parentElement) {
+      const s = getComputedStyle(e), r = e.getBoundingClientRect();
+      if (s.overflow !== 'visible' && (r.width <= 1 || r.height <= 1)) return false;
+    }
+    return true;
+  };
+  const add = (kind, text, first, last) => {
+    if (!text || !first || !first.width || !first.height) return;
+    if (first.right <= 0 || first.left >= width) return;
+    items.push({kind, text, first, last});
+  };
+  const labelText = el => {
+    if (!el.labels || !el.labels[0]) return '';
+    const copy = el.labels[0].cloneNode(true);
+    copy.querySelectorAll('select, input, textarea, button, svg').forEach(e => e.remove());
+    return tidy(copy.textContent);
+  };
+  const label = el => tidy(el.getAttribute('aria-label')) || labelText(el) || tidy(el.name) || el.tagName.toLowerCase();
+  const off = el => el.matches(':disabled, [aria-disabled=true]') ? ' (disabled)' : '';
+  const walk = node => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (!tidy(node.data) || !node.parentElement || !seen(node.parentElement)) return;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rects = [...range.getClientRects()].filter(r => r.width && r.height);
+      add('text', node.data.replace(/\\s+/g, ' '), rects[0], rects[rects.length - 1]);
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE || node.matches('script, style, noscript, template')) return;
+    const box = node.getBoundingClientRect();
+    if (node.matches('button, [role=button], input[type=submit], input[type=button]')) {
+      if (seen(node)) add('button', `[ ${tidy(node.innerText) || tidy(node.value) || label(node)}${off(node)} ]`, box, box);
+      return;
+    }
+    if (node.matches('select')) {
+      if (!seen(node)) return;
+      const options = [...node.options].map(o => tidy(o.text));
+      add('field', `${label(node)}: "${tidy(node.selectedOptions[0] && node.selectedOptions[0].text)}"${off(node)}`, box, box);
+      if (document.activeElement === node) options.forEach(o => add('field', o, box, box));
+      else add('field', `options: ${options.join(' | ')}`, box, box);
+      return;
+    }
+    if (node.matches('input[type=checkbox], input[type=radio]')) {
+      if (node.checked && seen(node)) add('text', '(on) ', box, box);
+      return;
+    }
+    if (node.matches('input:not([type=hidden]), textarea')) {
+      const value = node.type === 'password' ? '*'.repeat(node.value.length) : tidy(node.value);
+      if (seen(node)) add('field', `${label(node)}: "${value || tidy(node.placeholder)}"${off(node)}`, box, box);
+      return;
+    }
+    (node.shadowRoot || node).childNodes.forEach(walk);
+  };
+  walk(root);
+  const lines = [];
+  let last = null;
+  for (const it of items) {
+    const a = last && last.last, b = it.first;
+    const overlap = a ? Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) : 0;
+    const row = a && it.kind !== 'field' && last.kind === it.kind && b.left >= a.right - 2
+      && overlap > Math.min(a.height, b.height) / 2;
+    if (row) {
+      const gap = b.left - a.right > 1 && !/\\s$/.test(lines[lines.length - 1]) && !/^\\s/.test(it.text);
+      lines[lines.length - 1] += (gap ? ' ' : '') + it.text;
+    } else {
+      lines.push(it.text);
+    }
+    last = it;
+  }
+  return lines.map(tidy).filter(Boolean).join('\\n') + '\\n';
+}"""
+
+
+def now():
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def load_script(path):
+    steps = []
+
+    def step(n, action, area="page", changed=False, only=None):
+        if only not in (None, "desktop", "phone"):
+            sys.exit(f'dispatch-ui-run: step {n}: only is "desktop" or "phone", not {only!r}')
+
+        def keep(fn):
+            steps.append({"n": n, "action": action, "area": area, "changed": changed, "only": only, "fn": fn})
+            return fn
+        return keep
+
+    scope = {"step": step, "__name__": "ui_steps", "__file__": str(path)}
+    exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), scope)
+    numbers = [s["n"] for s in steps]
+    if not steps:
+        sys.exit(f"dispatch-ui-run: no @step in {path}")
+    if numbers != sorted(set(numbers)):
+        sys.exit(f"dispatch-ui-run: the step numbers in {path} are not in order, or one shows two times: {numbers}")
+    return steps, scope.get("theme")
+
+
+class Recorder:
+    def __init__(self, context, hosts):
+        self.hosts, self.entries, self.pending, self.cancelled = hosts, [], {}, 0
+        self.idle_since = time.monotonic()
+        context.on("request", self.start)
+        context.on("requestfinished", self.end)
+        context.on("requestfailed", self.failed)
+        context.on("response", self.response)
+        context.on("console", self.console)
+        context.on("weberror", lambda e: self.add("error", e.error))
+
+    def add(self, kind, msg):
+        self.entries.append({"kind": kind, "msg": str(msg)[:300]})
+
+    def start(self, request):
+        prefetch = any(name in PREFETCH_HEADERS for name in request.headers)
+        if not prefetch and request.resource_type not in ("eventsource", "websocket", "ping", "media"):
+            self.pending[request] = request.url
+
+    def end(self, request):
+        self.pending.pop(request, None)
+        self.idle_since = time.monotonic()
+
+    def network(self, request, what):
+        if request.resource_type in ("document", "fetch", "xhr"):
+            if urlsplit(request.url).netloc in self.hosts:
+                self.add("http", f"{what} {request.url}")
+        else:
+            self.add("error", f"{what} {request.resource_type} {request.url}")
+
+    def failed(self, request):
+        self.end(request)
+        if request.failure == "net::ERR_ABORTED":
+            self.cancelled += 1
+        else:
+            self.network(request, request.failure)
+
+    def response(self, response):
+        if response.status >= 400:
+            self.network(response.request, response.status)
+
+    def console(self, message):
+        if message.type == "error" and not message.text.startswith("Failed to load resource"):
+            self.add("console", message.text)
+
+    def take(self):
+        entries, self.entries = self.entries, []
+        cancelled, self.cancelled = self.cancelled, 0
+        return entries, cancelled
+
+
+def wait_still(page, recorder):
+    began = time.monotonic()
+    end, why = began + STILL_CAP, ""
+    while time.monotonic() < end:
+        page.wait_for_timeout(POLL)
+        if recorder.pending:
+            why = f"a request still runs: {next(iter(recorder.pending.values()))[:150]}"
+            continue
+        try:
+            state = page.evaluate(STILL_JS)
+        except Error as e:
+            if "context was destroyed" not in str(e) and "navigat" not in str(e):
+                raise
+            why = "the page still navigates"
+            continue
+        why = state["why"]
+        if state["quiet"] >= QUIET and time.monotonic() - max(began, recorder.idle_since) >= QUIET:
+            return ""
+    return f"not still after {STILL_CAP:.0f} s: {why}"
+
+
+def load_lazy_images(page):
+    page.evaluate(SCROLL_JS)
+    end = time.monotonic() + STILL_CAP
+    while left := page.evaluate(IMAGES_JS):
+        if time.monotonic() > end:
+            return f"{left} images did not load in {STILL_CAP:.0f} s"
+        page.wait_for_timeout(POLL)
+    return ""
+
+
+def shoot(page, area, png):
+    if area in ("page", "screen"):
+        page.screenshot(path=png, full_page=area == "page", animations="disabled")
+        return page.evaluate(f"() => ({TEXT_JS})(document.body)")
+    target = page.locator(area).filter(visible=True).first
+    target.screenshot(path=png, animations="disabled")
+    return target.evaluate(TEXT_JS)
+
+
+def steps_of_pass(steps, phone):
+    other = "desktop" if phone else "phone"
+    return [s for s in steps if s["only"] != other], [s["n"] for s in steps if s["only"] == other]
+
+
+def clean(out):
+    for f in out.iterdir():
+        if f.name == "run.json" or re.match(r"^\d{2,}\.", f.name):
+            f.unlink()
+
+
+def run_step(page, recorder, step, args, out, started, theme_switch):
+    nn, notes = f"{step['n']:02d}", []
+    record = {"n": step["n"], "action": step["action"], "done": False}
+    t0, failure = time.monotonic(), ""
+    left = args.cap * 60 - (t0 - started)
+    if left <= 0:
+        return {**record, "note": "time cap"}, None
+    page.set_default_timeout(min(ACTION_CAP, left) * 1000)
+    try:
+        step["fn"](page, args.url)
+    except Exception as e:
+        failure = f"{type(e).__name__}: {e}".strip()
+    if failure:
+        (out / f"{nn}.tree.txt").write_text(page.locator("body").aria_snapshot() + "\n", encoding="utf-8")
+    else:
+        notes.append(wait_still(page, recorder))
+    area = "screen" if failure else step["area"]
+    if area == "page":
+        page.screenshot(path=out / f"{nn}.view.png", animations="disabled")
+        notes.append(load_lazy_images(page))
+    try:
+        text = shoot(page, area, out / f"{nn}.png")
+    except Error as e:
+        failure = f"no shot of the area {area!r}: {e}"
+        (out / f"{nn}.tree.txt").write_text(page.locator("body").aria_snapshot() + "\n", encoding="utf-8")
+        text = shoot(page, "screen", out / f"{nn}.png")
+    (out / f"{nn}.dom.txt").write_text(text, encoding="utf-8")
+    record.update(png=f"{nn}.png", dom=f"{nn}.dom.txt", ocr=f"{nn}.ocr.txt", url=page.url, variants=[])
+    if args.phone:
+        (out / f"{nn}.layout.json").write_text(json.dumps(page.evaluate(LAYOUT_JS)) + "\n", encoding="utf-8")
+        record["layout"] = f"{nn}.layout.json"
+    if args.themes and not failure and args.side.startswith("after") and (step["changed"] or args.all_steps_themed):
+        for name in args.themes:
+            switch_theme(page, theme_switch, name)
+            notes.append(wait_still(page, recorder))
+            (out / f"{nn}.{name}.dom.txt").write_text(shoot(page, step["area"], out / f"{nn}.{name}.png"), encoding="utf-8")
+            record["variants"].append(name)
+        switch_theme(page, theme_switch, args.theme)
+        notes.append(wait_still(page, recorder))
+    entries, cancelled = recorder.take()
+    if args.hosts != ["none"]:
+        (out / f"{nn}.errors.json").write_text(json.dumps(entries, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        record["errors"] = f"{nn}.errors.json"
+    if cancelled:
+        notes.append(f"{cancelled} requests cancelled by the page")
+    if failure:
+        notes.insert(0, failure)
+    record.update(done=not failure, seconds=round(time.monotonic() - t0, 1), note="; ".join(n for n in notes if n))
+    return record, out / f"{nn}.png"
+
+
+def switch_theme(page, theme_switch, name):
+    if theme_switch:
+        theme_switch(page, name)
+    else:
+        page.emulate_media(color_scheme=name)
+
+
+def browser_path():
+    for name in ("chromium", "chromium-browser", "google-chrome-stable", "google-chrome"):
+        if path := shutil.which(name):
+            return path
+    sys.exit("dispatch-ui-run: no chromium or google-chrome on PATH")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--task", required=True, type=Path, help="the task folder; the script is <task>/ui-steps.py")
+    ap.add_argument("--side", required=True, choices=SIDES)
+    ap.add_argument("--url", required=True, help="the UI e2e URL of test-env.md, without a / at the end")
+    ap.add_argument("--size", help="WxH (default 1440x900, phone sides 390x844)")
+    ap.add_argument("--error-hosts", default="", help='"UI error check" of test-env.md, split by commas; none: no error check')
+    ap.add_argument("--theme", default="light", help="the first theme (default light)")
+    ap.add_argument("--themes", default="", help="the other themes of design.md, split by commas")
+    ap.add_argument("--all-steps-themed", action="store_true", help="the branch changes a style file")
+    ap.add_argument("--cap", type=float, default=20, help="time cap in minutes (default 20)")
+    ap.add_argument("--branch", default="")
+    ap.add_argument("--sha", default="")
+    ap.add_argument("--again", action="store_true", help="replace the evidence of an earlier run of this side")
+    args = ap.parse_args()
+
+    script, out = args.task / "ui-steps.py", args.task / "shots" / args.side
+    if not script.is_file():
+        sys.exit(f"dispatch-ui-run: no script: {script}")
+    args.url = args.url.rstrip("/")
+    args.phone = args.side.endswith("-phone")
+    size = args.size or ("390x844" if args.phone else "1440x900")
+    if not re.fullmatch(r"\d+x\d+", size):
+        sys.exit(f"dispatch-ui-run: --size is WxH, not {size}")
+    width, height = map(int, size.split("x"))
+    args.hosts = [h.strip() for h in args.error_hosts.split(",") if h.strip()] or [urlsplit(args.url).netloc]
+    args.themes = [t.strip() for t in args.themes.split(",") if t.strip()]
+    steps, theme_switch = load_script(script)
+    wanted, skipped = steps_of_pass(steps, args.phone)
+    if not wanted:
+        sys.exit(f"dispatch-ui-run: no step of {script} is for side {args.side}")
+    out.mkdir(parents=True, exist_ok=True)
+    if (out / "run.json").exists() and not args.again:
+        sys.exit(f"dispatch-ui-run: {out}/run.json exists. Use --again to replace it.")
+    clean(out)
+
+    result = {"side": args.side, "branch": args.branch, "sha": args.sha, "env": args.url, "size": size,
+              "runner": "dispatch-ui-run", "script_sha256": hashlib.sha256(script.read_bytes()).hexdigest()[:16],
+              "started": now(), "ended": "", "not_in_this_pass": skipped, "steps": []}
+    started, readers, stopped = time.monotonic(), [], ""
+    with sync_playwright() as play:
+        browser = play.chromium.launch(executable_path=browser_path())
+        result["browser"] = f"chromium {browser.version}"
+        context = browser.new_context(viewport={"width": width, "height": height}, color_scheme=args.theme if not theme_switch else None,
+                                      device_scale_factor=2 if args.phone else 1, is_mobile=args.phone, has_touch=args.phone)
+        context.add_init_script(WATCH_JS)
+        recorder, page = Recorder(context, args.hosts), context.new_page()
+        for step in wanted:
+            if stopped:
+                result["steps"].append({"n": step["n"], "action": step["action"], "done": False, "note": stopped})
+                continue
+            record, png = run_step(page, recorder, step, args, out, started, theme_switch)
+            result["steps"].append(record)
+            if png:
+                readers.append((record["n"], subprocess.Popen(
+                    ["tesseract", png, png.with_suffix(".ocr")], env={**os.environ, "OMP_THREAD_LIMIT": "1"},
+                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)))
+            if not record["done"]:
+                stopped = "time cap" if record["note"] == "time cap" else f"not reached: step {step['n']} failed"
+        browser.close()
+    for n, reader in readers:
+        _, err = reader.communicate()
+        if reader.returncode:
+            next(s for s in result["steps"] if s["n"] == n)["note"] += f"; tesseract failed: {err.strip()[:200]}"
+    result["ended"] = now()
+    result["seconds"] = round(time.monotonic() - started, 1)
+    (out / "run.json").write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+    for s in result["steps"]:
+        print(f"{'done    ' if s['done'] else 'NOT DONE'} {s['n']:>2} {s.get('seconds', 0):>5}s  {s['action']}" + (f"  ({s['note']})" if s["note"] else ""))
+    done = sum(s["done"] for s in result["steps"])
+    print(f"{args.side}: {done}/{len(wanted)} steps done in {result['seconds']} s. {out / 'run.json'}")
+    sys.exit(0 if done == len(wanted) else 1)
+
+
+if __name__ == "__main__":
+    main()
