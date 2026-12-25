@@ -5,6 +5,7 @@ import subprocess
 import threading
 import time
 import traceback
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -20,6 +21,8 @@ PANE_STATUS = {"blocked": "waiting", "working": "working"}
 TIMEOUT = panes.TIMEOUT
 EVERY = 30
 QUIET = 20
+CHAT_FRESH = 1.5
+LATE = 10
 RETRY = 600
 LIVE = ("waiting", "working", "idle")
 
@@ -97,6 +100,7 @@ class Board:
         self.typing = threading.Lock()
         self.stale = False
         self.files, self.built, self.failed = {}, {}, {}
+        self.chats, self.version, self.heard, self.hearing = {}, 0, {}, {}
 
     def old(self):
         return self.stale or time.time() - self.state["at"] > FRESH
@@ -128,6 +132,11 @@ class Board:
         with ThreadPoolExecutor(max_workers=len(rows)) as pool:
             found = list(pool.map(one, rows))
         self.files = {(m["name"], t["id"]): t.pop("files", {}) for m in found if m["data"] for t in m["data"]["tasks"]}
+        for m in found:
+            for t in m["data"]["tasks"] if m["data"] else []:
+                key = (m["name"], t["id"])
+                notes = [(n, at, self.built.get((*key, n)) == at) for n, at in sorted(self.files[key].items())]
+                t["stamp"] = zlib.crc32(repr((t["since"], t["n"], notes)).encode())
         whys = [why for _, why in list(self.failed.values())]
         errors += [f"No short version for the notes of {whys.count(w)} task(s), next try in {RETRY // 60} minutes: {w}" for w in sorted(set(whys))]
         return {"machines": found, "at": int(time.time()), "errors": errors}
@@ -159,6 +168,7 @@ class Board:
         while True:
             try:
                 self.refresh()
+                self.talks()
                 with ThreadPoolExecutor(max_workers=2) as pool:
                     list(pool.map(self.build, self.new_notes()))
                 self.failed.pop(None, None)
@@ -239,11 +249,56 @@ class Board:
             raise store.StoreError("This main thread is closed.")
         return t, t["terminal"] if machine == LOCAL else f"{machine}/{t['terminal']}"
 
-    def chat(self, machine, name):
-        t, address = self.thread(machine, name)
-        state, pid = panes.main_pane(address)
-        t["status"] = PANE_STATUS.get(state, "idle")
-        return {"status": t["status"], "messages": run_store(machine, "chat", pid)}
+    def talks(self, seen=None):
+        mains = {m["name"]: m["data"].get("mains", []) for m in self.get()["machines"] if m["data"]}
+        now = time.monotonic()
+        with self.lock:
+            due = [m for m, found in mains.items() if found and m not in self.hearing and now - self.heard.get(m, -CHAT_FRESH) >= CHAT_FRESH]
+            self.hearing.update(dict.fromkeys(due, now))
+        for machine in due:
+            threading.Thread(target=self.hear, args=(machine, mains[machine]), daemon=True).start()
+        with self.lock:
+            out = {"version": self.version, "late": {m: int(now - at) for m, at in self.hearing.items() if now - at > LATE}}
+            if seen != str(self.version):
+                out["chats"] = {f"{m}/{t['id']}": self.chats[(m, t["id"])] for m, found in mains.items() for t in found if (m, t["id"]) in self.chats}
+        return out
+
+    def hear(self, machine, mains):
+        try:
+            fresh = self.read_chats(machine, mains)
+            with self.lock:
+                for t in mains:
+                    t["status"] = fresh[(machine, t["id"])]["status"]
+                chats = {k: v for k, v in self.chats.items() if k[0] != machine} | fresh
+                if chats != self.chats:
+                    self.chats, self.version = chats, time.time_ns() // 1000
+        finally:
+            with self.lock:
+                self.heard[machine] = time.monotonic()
+                del self.hearing[machine]
+
+    def read_chats(self, machine, mains):
+        def one(t):
+            try:
+                state, pid = panes.main_pane(self.thread(machine, t["id"])[1])
+                return {"status": PANE_STATUS.get(state, "idle"), "pid": pid}
+            except (store.StoreError, OSError, ValueError, subprocess.TimeoutExpired) as e:
+                return {"error": str(e)}
+
+        with ThreadPoolExecutor(max_workers=len(mains)) as pool:
+            found = dict(zip([t["id"] for t in mains], pool.map(one, mains)))
+        pids = sorted({f["pid"] for f in found.values() if "pid" in f})
+        try:
+            read = run_store(machine, "chats", *pids) if pids else {}
+        except Exception as e:
+            read = {pid: {"error": str(e) or repr(e)} for pid in pids}
+        out = {}
+        for t in mains:
+            f = found[t["id"]]
+            got = read[f["pid"]] if "pid" in f else f
+            old = self.chats.get((machine, t["id"]), {})
+            out[(machine, t["id"])] = {"status": f.get("status", t["status"]), "messages": got.get("messages", old.get("messages", [])), "error": got.get("error")}
+        return out
 
     def say(self, machine, name, text):
         if not self.typing.acquire(blocking=False):
@@ -252,6 +307,7 @@ class Board:
             return panes.say(self.thread(machine, name)[1], text)
         finally:
             self.stale = True
+            self.heard.pop(machine, None)
             self.typing.release()
 
     def ask(self, machine, name):
@@ -315,11 +371,13 @@ def handler(board, port):
                     return self.reply(200, f.read(), "text/html")
             if url.path == "/api/state":
                 return self.answer(board.get)
-            if url.path in ("/api/task", "/api/ask", "/api/chat"):
+            if url.path == "/api/chats":
+                return self.answer(lambda: board.talks(query.get("seen")))
+            if url.path in ("/api/task", "/api/ask"):
                 machine, task = query.get("machine", ""), query.get("task", "")
                 if not board.known(machine) or not store.SAFE.match(task):
                     return self.reply(400, {"error": "unknown machine or bad task name"})
-                work = {"/api/task": board.detail, "/api/ask": board.ask, "/api/chat": board.chat}[url.path]
+                work = {"/api/task": board.detail, "/api/ask": board.ask}[url.path]
                 return self.answer(lambda: work(machine, task))
             return self.reply(404, {"error": "not found"})
 
