@@ -9,6 +9,7 @@ import store
 
 FOLDER = os.path.join(store.STATE, "summaries")
 MODEL = os.environ.get("DISPATCH_SUMMARY_MODEL") or "claude-sonnet-5-6"
+ON = os.environ.get("DISPATCH_SUMMARY_ON")
 TIMEOUT = 90
 BRIEF = 500
 PARENT = re.compile(r"^(CLAUDECODE|CLAUDE_CODE_(?!TMPDIR$|OAUTH_TOKEN$|USE_).*|HC_.*|DISPATCH_.*)$")
@@ -51,12 +52,12 @@ def saved(machine, task, name, text):
 
 
 def run(text):
-    claude = shutil.which("claude")
-    if not claude:
+    claude = ["hc", "exec", "-i", "--timeout", str(TIMEOUT - 5), "--on", ON, "claude"] if ON else [shutil.which("claude")]
+    if not claude[0]:
         raise store.StoreError("The claude command is not installed on this computer.")
     os.makedirs(FOLDER, mode=0o700, exist_ok=True)
     try:
-        out = subprocess.run([claude, "-p", "--model", MODEL, "--effort", "low", "--system-prompt", PROMPT, "--tools", "",
+        out = subprocess.run([*claude, "-p", "--model", MODEL, "--effort", "low", "--system-prompt", PROMPT, "--tools", "",
                               "--restricted", "--strict-mcp-config", "--no-session-persistence"],
                              input=f"<note>\n{text}\n</note>", text=True, encoding="utf-8", errors="replace", capture_output=True,
                              timeout=TIMEOUT, cwd=FOLDER, env={k: v for k, v in os.environ.items() if not PARENT.match(k)})

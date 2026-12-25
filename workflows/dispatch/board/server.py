@@ -335,8 +335,8 @@ class Board:
             self.typing.release()
 
 
-def handler(board, port):
-    hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+def handler(board, port, name=None, user=None):
+    hosts = {name} if name else {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -361,9 +361,12 @@ def handler(board, port):
             except (store.StoreError, OSError, subprocess.TimeoutExpired) as e:
                 self.reply(502, {"error": str(e)})
 
+        def trusted(self):
+            return self.headers.get("Host") in hosts and (not name or self.headers.get_all("Tailscale-User-Login") == [user])
+
         def do_GET(self):
-            if self.headers.get("Host") not in hosts:
-                return self.reply(403, {"error": "wrong host"})
+            if not self.trusted():
+                return self.reply(403, {"error": "wrong host or user"})
             url = urlparse(self.path)
             query = {k: v[0] for k, v in parse_qs(url.query).items()}
             if url.path == "/":
@@ -383,8 +386,8 @@ def handler(board, port):
 
         def do_POST(self):
             origin = self.headers.get("Origin")
-            if self.headers.get("Host") not in hosts or (origin and urlparse(origin).netloc not in hosts):
-                return self.reply(403, {"error": "wrong host or origin"})
+            if not self.trusted() or (origin and urlparse(origin).netloc not in hosts):
+                return self.reply(403, {"error": "wrong host, user or origin"})
             if self.headers.get("X-Dispatch-Board") != "1":
                 return self.reply(403, {"error": "the X-Dispatch-Board header is missing"})
             if self.path not in ("/api/complaint", "/api/answer", "/api/summary", "/api/say"):
@@ -424,9 +427,11 @@ def handler(board, port):
     return Handler
 
 
-def serve(port):
+def serve(port, name=None, user=None):
+    if bool(name) != bool(user):
+        raise ValueError("a public name needs a user, and a user needs a public name")
     board = Board()
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler(board, port))
+    server = ThreadingHTTPServer(("127.0.0.1", port), handler(board, port, name, user))
     server.daemon_threads = True
     threading.Thread(target=board.keep, daemon=True).start()
     return server

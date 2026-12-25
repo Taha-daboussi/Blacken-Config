@@ -605,6 +605,30 @@ class Web(Base):
         self.assertEqual(self.call("POST", "/api/complaint", body, X_Dispatch_Board="1", Origin="https://evil.example")[0], 403)
         self.assertEqual(store.complaints()[0]["state"], "open")
 
+    def test_with_a_public_name_only_the_owner_gets_an_answer(self):
+        self.srv.RequestHandlerClass = server.handler(server.Board(), self.port, "board.example", "me@example")
+        self.assertEqual(self.call("GET", "/", Host="board.example", Tailscale_User_Login="me@example")[0], 200)
+        body = {"machine": "here", "task": "main-t1", "text": "hi"}
+        for headers in ({"Host": "board.example"}, {"Host": "board.example", "Tailscale_User_Login": "other@example"},
+                        {"Host": f"127.0.0.1:{self.port}", "Tailscale_User_Login": "me@example"}, {}):
+            for path in ("/", "/api/state", "/api/chats"):
+                self.assertEqual(self.call("GET", path, **headers)[0], 403)
+            self.assertEqual(self.call("POST", "/api/say", body, X_Dispatch_Board="1", **headers)[0], 403)
+        self.assertEqual(self.call("POST", "/api/say", body, X_Dispatch_Board="1", Host="board.example",
+                                   Tailscale_User_Login="me@example", Origin="https://evil.example")[0], 403)
+
+    def test_a_public_name_without_a_user_does_not_start(self):
+        for name, user in (("board.example", None), (None, "me@example"), ("board.example", "")):
+            with self.assertRaises(ValueError):
+                server.serve(0, name, user)
+
+    def test_a_summary_can_come_from_another_machine(self):
+        path = self.write("fake/hc", '#!/bin/sh\necho "$@"\n')
+        os.chmod(path, 0o755)
+        os.environ.update(PATH=f"{self.root}/fake:{self.env['PATH']}", DISPATCH_SUMMARY_ON="laptop")
+        importlib.reload(summary)
+        self.assertTrue(summary.run("text").startswith("exec -i --timeout 85 --on laptop claude -p --model"))
+
     def test_bad_input(self):
         for body in ({"machine": "--on", "id": "shop-a-1", "state": "open"}, {"machine": "here", "id": "../x", "state": "open"},
                      {"machine": "here", "id": "shop-a-1", "state": "started"}):
