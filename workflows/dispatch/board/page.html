@@ -28,9 +28,9 @@ button:disabled { opacity: .5; cursor: default; }
 :focus-visible { outline: 2px solid var(--work); outline-offset: 2px; }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
 h1 { font-size: 17px; margin: 0; }
-nav { display: flex; gap: 4px; }
-nav button { border-color: transparent; background: none; }
-nav button[aria-current=page] { background: var(--off); font-weight: 600; }
+header nav { display: flex; gap: 4px; }
+header nav button { border-color: transparent; background: none; }
+header nav button[aria-current=page] { background: var(--off); font-weight: 600; }
 #fresh { margin-left: auto; color: var(--dim); font-size: 13px; }
 select, input[type=search] { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
 main { max-width: 1240px; margin: 0 auto; padding: 20px 24px 60px; }
@@ -99,16 +99,32 @@ pre { font: 13px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywher
 #reply label > :nth-child(n+3) { grid-column: 2; }
 #reply label pre { overflow-x: auto; white-space: pre; }
 dialog.talk {
-  --bg: light-dark(#ffffff, #30302e);
-  --panel: light-dark(#faf9f5, #262624);
-  --line: light-dark(#e3e0d6, #41403c);
+  --bg: light-dark(#ffffff, #303030);
+  --panel: light-dark(#ffffff, #191919);
+  --side: light-dark(#f7f6f2, #1f1f1f);
+  --line: light-dark(#e3e0d6, #303030);
   --text: light-dark(#141413, #f5f4ee);
   --dim: light-dark(#6e6c64, #a8a69c);
   --work: light-dark(#c15f3c, #d97757);
-  --said: light-dark(#f0eee6, #141413);
-  font-size: 16px; line-height: 1.65;
+  --said: light-dark(#f0eee6, #2a2a2a);
+  width: 100vw; border: 0; overflow: hidden; font-size: 16px; line-height: 1.65;
 }
-dialog.talk[open] { display: flex; flex-direction: column; }
+dialog.talk[open] { display: grid; grid-template-columns: 270px minmax(0, 1fr); }
+.side { background: var(--side); border-right: 1px solid var(--line); padding: 10px; overflow-y: auto; font-size: 14px; }
+.side button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: 0; border-radius: 8px; background: none; text-align: left; }
+.side button:hover { background: var(--said); }
+.side button[aria-current] { background: light-dark(#e8e5db, #404040); }
+.side button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side button .sub { flex: none; }
+.side h3 { margin: 18px 10px 4px; font-size: 13px; font-weight: 400; color: var(--dim); }
+.dot { flex: none; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; }
+.dot.waiting { background: var(--wait); }
+.dot.working { background: var(--dim); animation: beat 1.6s ease-in-out infinite; }
+.page { display: flex; flex-direction: column; height: 100dvh; overflow-y: auto; }
+.load { display: grid; gap: 12px; }
+.load i { height: 11px; border-radius: 4px; background: var(--said); }
+.load i:first-child { width: 40%; height: 46px; margin: 12px 0 28px auto; border-radius: 18px; }
+.load i:last-child { width: 55%; }
 .talk .top { z-index: 1; border: 0; align-items: center; padding: 12px 20px; }
 .talk .top h2 { display: inline; font-size: 15px; }
 .talk .top .sub { margin-left: 8px; }
@@ -140,7 +156,7 @@ dialog.talk[open] { display: flex; flex-direction: column; }
 .busy { display: flex; align-items: center; gap: 10px; color: var(--dim); font-size: 14px; }
 .busy::before { content: "✻"; color: var(--work); font-size: 20px; line-height: 1; animation: beat 1.6s ease-in-out infinite; }
 @keyframes beat { 50% { opacity: .35; transform: scale(.8); } }
-@media (prefers-reduced-motion: reduce) { .busy::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .busy::before, .dot { animation: none; } }
 #say { position: sticky; bottom: 0; background: var(--panel); padding: 0 16px 16px; }
 #say > * { width: min(720px, 100%); margin: 0 auto; }
 #say > p { margin-bottom: 8px; }
@@ -156,6 +172,11 @@ dialog.talk[open] { display: flex; flex-direction: column; }
   .row { grid-template-columns: minmax(0, 1fr) auto; }
   .row > :first-child { grid-column: 1 / -1; }
   .row > :nth-child(3) { display: none; }
+  dialog.talk[open] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .side { display: flex; align-items: center; gap: 6px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  .side button { width: auto; flex: none; }
+  .side h3 { flex: none; margin: 0 0 0 8px; }
+  .page { height: auto; }
 }
 </style>
 </head>
@@ -195,7 +216,7 @@ const GROUPS = [
 ]
 const KEYS = 'Enter sends the answer. Shift+Enter starts a new line.'
 const STATE_TEXT = { open: 'Open', tonight: 'Fix tonight', started: 'Fix started', failed: 'Night start failed', closed: 'Closed' }
-const sent = new Map()
+const sent = new Map(), chats = new Map(), drafts = new Map()
 let state = null, view = location.hash === '#complaints' ? 'complaints' : 'tasks', shown = '', problem = '', opened = null
 const folds = new Set()
 
@@ -485,11 +506,26 @@ function markdown(text) {
   return out
 }
 
+function threads(key) {
+  const box = $('#threads')
+  if (!box) return
+  const list = online().map(m => [m.name, m.data.mains]).filter(([, mains]) => mains.length), look = JSON.stringify([key, list])
+  if (look === box.dataset.look) return
+  const focus = box.contains(document.activeElement) && document.activeElement.dataset.thread
+  box.dataset.look = look
+  box.replaceChildren(el('button', { onclick: () => $('#detail').close() }, '← Board'), ...list.flatMap(([name, mains]) => [el('h3', {}, label(name)), ...mains.map(t => {
+    const id = `${t.machine}/${t.id}`
+    return el('button', { 'data-thread': id, 'aria-current': id === key && 'true', title: `${place(t)}, pane ${t.terminal}: ${BUSY[t.status]}`, onclick: () => id === opened?.key || openMain(t) },
+      el('span', {}, t.repo), el('span', { class: 'sub' }, t.terminal), t.status !== 'idle' && el('i', { class: `dot ${t.status}`, role: 'img', 'aria-label': BUSY[t.status] }))
+  })]))
+  if (focus) box.querySelector(`[data-thread="${CSS.escape(focus)}"]`)?.focus()
+}
+
 function openMain(t) {
-  const d = $('#detail'), key = `${t.machine}/${t.id}`, mine = opened = {}
-  const ask = el('div', { id: 'reply' }), list = el('div', { class: 'chat' }, el('p', { class: 'empty' }, 'Reading the messages…'))
-  const text = el('textarea', { 'aria-label': 'Your message', placeholder: `Message ${place(t)}`, rows: 1, title: 'Enter sends the message. Shift+Enter starts a new line.', oninput: () => grow() })
-  const note = el('p', { class: 'bad', role: 'alert' }), send = el('button', { class: 'go', 'aria-label': 'Send', title: 'Send' }, '↑'), busy = el('div', { role: 'status' })
+  const d = $('#detail'), key = `${t.machine}/${t.id}`, mine = opened = { key }
+  const ask = el('div', { id: 'reply' }), list = el('div', { class: 'chat' }, el('div', { class: 'load', role: 'status', 'aria-label': 'Reading the messages' }, Array.from({ length: 6 }, () => el('i'))))
+  const text = el('textarea', { 'aria-label': 'Your message', placeholder: `Message ${place(t)}`, rows: 1, title: 'Enter sends the message. Shift+Enter starts a new line.', oninput: () => { drafts.set(key, text.value); grow() } })
+  const note = el('p', { class: 'bad', role: 'alert' }), send = el('button', { class: 'go', 'aria-label': 'Send', title: 'Send' }, '↑'), busy = el('div', { role: 'status' }), page = el('div', { class: 'page' })
   const grow = () => { text.style.height = '36px'; text.style.height = `${text.scrollHeight}px` }
   let last = '', asking = false
   const draw = messages => {
@@ -497,30 +533,31 @@ function openMain(t) {
     sent.set(key, left)
     const look = JSON.stringify([messages.map(m => m.id), left.map(s => s.text)])
     if (look === last) return
-    const end = !last || d.scrollHeight - d.scrollTop - d.clientHeight < 80
+    const end = !last || page.scrollHeight - page.scrollTop - page.clientHeight < 80
     last = look
     list.replaceChildren(...messages.map(m => el('div', { class: `msg ${m.who}`, title: m.at && clock(Date.parse(m.at) / 1000) }, m.who === 'agent' ? markdown(m.text) : m.text)),
       ...left.flatMap(s => [el('div', { class: 'msg you wait' }, s.text), el('p', { class: 'hint' }, 'Sent. The agent did not read it yet.')]))
     if (!list.children.length) list.append(el('p', { class: 'empty' }, 'This thread has no messages.'))
     list.append(busy)
-    if (end) d.scrollTop = d.scrollHeight
+    if (end) page.scrollTop = page.scrollHeight
   }
-  let messages = []
+  let messages = chats.get(key) || []
   const read = async () => {
     try {
       const out = await call(`/api/chat?${new URLSearchParams({ machine: t.machine, task: t.id })}`)
       if (opened !== mine) return
       messages = out.messages
+      chats.set(key, messages)
       draw(messages)
-      const end = d.scrollHeight - d.scrollTop - d.clientHeight < 80, works = out.status === 'working'
+      const end = page.scrollHeight - page.scrollTop - page.clientHeight < 80, works = out.status === 'working'
       if (works !== busy.classList.contains('busy')) {
         busy.className = works ? 'busy' : ''
         busy.textContent = works ? 'Working…' : ''
-        if (end) d.scrollTop = d.scrollHeight
+        if (end) page.scrollTop = page.scrollHeight
       }
       const blocked = out.status === 'waiting'
       form.hidden = blocked
-      if (blocked && !asking) reply({ ...t, title: place(t) }, ask, mine).then(() => { d.scrollTop = d.scrollHeight })
+      if (blocked && !asking) reply({ ...t, title: place(t) }, ask, mine).then(() => { page.scrollTop = page.scrollHeight })
       if (!blocked) ask.replaceChildren()
       asking = blocked
       if (note.dataset.read) { note.textContent = ''; delete note.dataset.read }
@@ -540,24 +577,33 @@ function openMain(t) {
     const before = new Set(messages.map(m => m.id))
     send.disabled = true
     note.textContent = ''
+    drafts.delete(key)
     try {
       const out = await call('/api/say', { machine: t.machine, task: t.id, text: text.value })
       if (!/^[/!]/.test(out.got)) sent.set(key, [...sent.get(key) || [], { text: out.got, before }])
       text.value = ''
       grow()
-      if (opened === mine) { draw(messages); d.scrollTop = d.scrollHeight }
+      if (opened === mine) { draw(messages); page.scrollTop = page.scrollHeight }
       load()
     } catch (e) {
       delete note.dataset.read
       note.textContent = `Not sent: ${e.message}`
+      drafts.set(key, text.value)
+      if (opened !== mine) { problem = `Not sent to ${place(t)}: ${e.message}`; alerts() }
     }
     send.disabled = false
   } }, note, el('div', { class: 'box', onclick: () => text.focus() }, text, send))
-  d.className = 'talk'
-  d.replaceChildren(el('div', { class: 'top' },
-    el('div', {}, el('h2', { id: 'dtitle' }, t.repo), el('span', { class: 'sub' }, `${label(t.machine)} · pane ${t.terminal}`)),
-    el('button', { onclick: () => d.close() }, 'Close')), list, ask, form)
-  d.showModal()
+  page.append(el('div', { class: 'top' }, el('div', {}, el('h2', { id: 'dtitle' }, t.repo), el('span', { class: 'sub' }, `${label(t.machine)} · pane ${t.terminal}`))), list, ask, form)
+  if (d.open) $('.page').replaceWith(page)
+  else {
+    d.className = 'talk'
+    d.replaceChildren(el('nav', { id: 'threads', class: 'side', 'aria-label': 'Main threads' }), page)
+    d.showModal()
+  }
+  threads(key)
+  text.value = drafts.get(key) || ''
+  grow()
+  if (messages.length) draw(messages)
   text.focus()
   const loop = async () => {
     if (opened !== mine) return
@@ -637,7 +683,7 @@ function render() {
   options($('#machine'), 'All machines', online().filter(m => m.data.installed || m.data.tasks.length).map(m => m.name), label)
   options($('#repo'), 'All repos', [...new Set(items.map(i => i.repo).filter(Boolean))].sort())
   const open = online().flatMap(m => m.data.complaints).filter(c => c.state === 'open' || c.state === 'failed').length
-  for (const b of document.querySelectorAll('nav button')) {
+  for (const b of document.querySelectorAll('header nav button')) {
     b.toggleAttribute('aria-current', false)
     if (b.dataset.view === view) b.setAttribute('aria-current', 'page')
     if (b.dataset.view === 'complaints') b.textContent = open ? `Complaints (${open})` : 'Complaints'
@@ -654,6 +700,7 @@ async function load() {
     const out = await r.json()
     if (!r.ok) throw new Error(out.error)
     state = out
+    if (opened?.key) threads(opened.key)
     const now = JSON.stringify(out.machines.map(m => ({ ...m, data: m.data && { ...m.data, now: 0 } })))
     if (now !== shown || Date.now() - render.at > 60000) { shown = now; render.at = Date.now(); render() }
     $('#fresh').textContent = `Read at ${new Date(out.at * 1000).toLocaleTimeString()}`
@@ -664,7 +711,7 @@ async function load() {
   }
 }
 
-for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => { view = b.dataset.view; history.replaceState(null, '', `#${view}`); if (state) render() })
+for (const b of document.querySelectorAll('header nav button')) b.addEventListener('click', () => { view = b.dataset.view; history.replaceState(null, '', `#${view}`); if (state) render() })
 for (const s of ['#machine', '#repo']) $(s).addEventListener('change', () => state && render())
 $('#find').addEventListener('input', () => state && render())
 const panel = $('#detail')
