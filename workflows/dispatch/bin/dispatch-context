@@ -137,7 +137,9 @@ if command -v dispatch-ledger-check >/dev/null; then
 fi
 if command -v dispatch-knowledge >/dev/null; then
   if kpath=$(dispatch-knowledge --local -C "$main" 2>/dev/null); then
-    [[ -n $kpath ]] && printf '\nBusiness library of this repo: %s. Before you answer a business question or build a UI, read its AGENTS.md and INDEX.md and follow the index to the facts. Cite the library file of each fact.\n' "$kpath"
+    if [[ -n $kpath ]]; then
+      printf '\nBusiness library of this repo: %s. Before you answer a business question or build a UI, read its AGENTS.md and INDEX.md and follow the index to the facts. Cite the library file of each fact.\n' "$kpath"
+    fi
   elif (( $? == 3 )); then
     printf '\nThis repo has a business library, but no local copy yet: run `dispatch-knowledge` to clone it before a business question or a UI build.\n'
   fi
