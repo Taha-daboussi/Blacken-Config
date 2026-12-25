@@ -230,7 +230,7 @@ class Board:
         if not address:
             self.stale = True
             return {"mode": "busy"}
-        found = panes.ask(address, lambda pid: run_store(machine, "talk", pid))
+        found = panes.ask(address, lambda pid, what="talk": run_store(machine, what, pid))
         if found["mode"] == "busy":
             self.works(machine, name)
         return found
@@ -242,7 +242,7 @@ class Board:
             address = self.pane(machine, name)
             if not address:
                 raise store.StoreError("This task does not wait for you now.")
-            out = panes.answer(address, lambda pid: run_store(machine, "talk", pid), seen, answers)
+            out = panes.answer(address, lambda pid, what="talk": run_store(machine, what, pid), seen, answers)
             self.works(machine, name)
             return out
         finally:

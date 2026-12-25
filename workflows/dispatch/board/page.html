@@ -93,6 +93,7 @@ pre { font: 13px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywher
 #reply fieldset p { margin: 0 0 8px; }
 #reply legend, #reply .said { padding: 0; margin-bottom: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 #reply .said { max-height: 45vh; overflow: auto; }
+#reply pre.said { padding: 10px 12px; max-height: 38vh; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
 #reply label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 6px; cursor: pointer; }
 #reply label:has(:checked) { border-color: var(--work); }
 #reply label > :nth-child(n+3) { grid-column: 2; }
@@ -316,10 +317,14 @@ async function reply(t, box, mine) {
       return show(el('h3', {}, 'Answer this one in the pane'), el('p', {}, `${ask.why} Pane: ${t.where || t.terminal}`), ask.screen && el('pre', {}, ask.screen), again('Read again'))
     }
     const text = el('textarea', { 'aria-label': 'Your answer', placeholder: KEYS })
-    const fields = ask.mode === 'menu' ? ask.questions.map(questionField)
+    const permit = ask.mode === 'permit', rows = permit ? ask.body.split('\n').length : 0
+    const fields = ask.questions ? ask.questions.map(questionField)
       : [{ box: el('div', {}, el('div', { class: 'said' }, ask.said), text), read: () => text.value.trim() ? { text: text.value } : null }]
     const note = el('p', { class: 'bad', role: 'alert' }), send = el('button', { class: 'go' }, 'Send the answer')
-    show(el('h3', {}, 'The agent waits for your answer'), el('form', { onkeydown: e => {
+    show(el('h3', {}, permit ? 'The agent asks for your permission' : 'The agent waits for your answer'),
+      permit && [ask.head && el('p', { class: 'said' }, ask.head), ask.cut && el('p', { class: 'bad' }, 'You see only the end of this request. Open the pane to read all of it.'),
+        ask.body && el('pre', { class: 'said', tabindex: 0 }, ask.body), rows > 15 && el('p', { class: 'sub' }, `${rows} lines. Scroll in the box to read all of them.`),
+        ask.reason && el('p', {}, el('b', {}, 'Why it asks: '), ask.reason)], el('form', { onkeydown: e => {
       if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.target.type === 'submit') return
       e.preventDefault()
       send.click()

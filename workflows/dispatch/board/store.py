@@ -18,6 +18,7 @@ NOTES = ("handoff.md", "report.md", "task.md", "plan.md", "questions.md", "expec
          "challenge.md", "critic.md", "feedback.md", "pr-body.md")
 NOTE_LIMIT = 200_000
 TALK_LIMIT = 4_000_000
+AGENTS = 20
 PER_TASK = 2
 MARKS = ("open", "tonight", "closed")
 STATES = MARKS + ("started", "failed")
@@ -254,16 +255,47 @@ def mark(cid, state):
     return update(cid, state)
 
 
-def talk(pid):
+def tail(path):
+    with open(path, "rb") as f:
+        f.seek(max(0, os.path.getsize(path) - TALK_LIMIT))
+        return f.read().decode("utf-8", "replace").splitlines()
+
+
+def conversation(pid):
     if not re.fullmatch(r"\d{1,10}", pid):
         raise StoreError("bad process id")
     session = (read_json(os.path.join(CLAUDE, "sessions", f"{pid}.json")) or {}).get("sessionId")
     paths = glob.glob(os.path.join(CLAUDE, "projects", "*", f"{session}.jsonl")) if session and SAFE.match(session) else []
     if not paths:
         raise StoreError("The conversation of this pane was not found.")
-    with open(max(paths, key=os.path.getmtime), "rb") as f:
-        f.seek(max(0, os.path.getsize(f.name) - TALK_LIMIT))
-        lines = f.read().decode("utf-8", "replace").splitlines()
+    return max(paths, key=os.path.getmtime)
+
+
+def pending(pid):
+    path = conversation(pid)
+    agents = glob.glob(os.path.join(glob.escape(path.removesuffix(".jsonl")), "subagents", "**", "*.jsonl"), recursive=True)
+    waiting = {}
+    for file in [path, *sorted(agents, key=os.path.getmtime)[-AGENTS:]]:
+        for line in tail(file):
+            if '"tool_use"' not in line and '"tool_result"' not in line:
+                continue
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            content = (entry.get("message") or {}).get("content")
+            if entry.get("type") not in ("assistant", "user") or not isinstance(content, list):
+                continue
+            for block in content:
+                if block.get("type") == "tool_use" and isinstance((block.get("input") or {}).get("command"), str):
+                    waiting[block["id"]] = block["input"]["command"]
+                elif block.get("type") == "tool_result":
+                    waiting.pop(block.get("tool_use_id"), None)
+    return [{"id": i, "command": c} for i, c in waiting.items()]
+
+
+def talk(pid):
+    lines = tail(conversation(pid))
     question = said = None
     for line in lines:
         try:
@@ -299,7 +331,9 @@ def main(argv):
         return mark(argv[1], argv[2])
     if argv[:1] == ["talk"] and len(argv) == 2:
         return talk(argv[1])
-    raise StoreError("usage: store.py snapshot | detail <task> | mark <complaint> <state> | talk <pid>")
+    if argv[:1] == ["pending"] and len(argv) == 2:
+        return pending(argv[1])
+    raise StoreError("usage: store.py snapshot | detail <task> | mark <complaint> <state> | talk <pid> | pending <pid>")
 
 
 if __name__ == "__main__":
