@@ -6,6 +6,7 @@ Three parts, cheapest first: a runner that only collects evidence, a script that
 
 - The pane
 - Runner (sub-agent `dispatch-e2e-ui`)
+- Script runner (`dispatch-ui-run`)
 - Script diff (`dispatch-ui-diff`)
 - Judge (sub-agent `dispatch-ui-judge`)
 - Report
@@ -17,6 +18,7 @@ A task in the quick lane does not run this file, unless "Lanes" of `build.md` sa
 0. **Passes.** A desktop pass always runs (sides `before` and `after`). A **phone pass** (sides `before-phone` and `after-phone`) also runs for a web app (the UI env is a URL, not a chat app in a browser) when the task is UI or the branch changes a style file. A style file: `git diff --name-only origin/<default>...HEAD` shows `.css`, `.scss`, `.sass`, `.less`, a `tailwind.config.*` or `postcss.config.*`, or a token or theme file that `design.md` names. The phone size is the phone width of `design.md` "Screen variants" (default 390x844). Run the passes one after the other, never at the same time on one env. Tell each runner whether the branch changes a style file.
 1. Claim the UI env of BLACKFILE.md "Where the branch runs" for the default branch. Start `dispatch-e2e-ui` with side `before`, the task folder, the env, a `BU_NAME` (`<slug>-before`), and the time cap (BLACKFILE.md, default 20 minutes; the cap is for each pass). Then side `before-phone` (`BU_NAME` `<slug>-before-phone`) when the phone pass runs. Skip a side when its `run.json` exists from an earlier round.
 2. Run the task branch on the env. Start `dispatch-e2e-ui` with side `after` (`BU_NAME` `<slug>-after`), then side `after-phone` when the phone pass runs.
+   **Script runner.** When `test-env.md` says `UI runner: script`, the first pass writes `<task>/ui-steps.py` (see "Script runner"), and you run each other pass and each later round yourself, with no sub-agent: `dispatch-ui-run --task <task> --side <side> --url <url> --branch <branch> --sha <sha>` (add `--again` to replace a side of an earlier round). Exit code 1 means that a step is not done. Read its note in `run.json`, its shot and `<NN>.tree.txt`. Only when the element is on the page under another name, start `dispatch-e2e-ui` for that side to correct the locator. Any other cause is the result of the step.
 3. Script checks, no judge: a step is FAIL when its `<NN>.errors.json` (side `after` or `after-phone`) has an entry, or when its `<NN>.layout.json` (side `after-phone`) says that the page scrolls to the side, unless `expected.md` names that error or that scroll as expected. The entries are the reason.
 4. For each step with a screen, and for each pass: `dispatch-ui-diff --expected <task>/expected.md --step <N> --dom <task>/shots/<after side>/<NN>.dom.txt --before <task>/shots/<before side>/<NN>.png --after <task>/shots/<after side>/<NN>.png --out <task>/judge/<NN>[-phone].diff.json`.
 5. Start one `dispatch-ui-judge` for each step and pass that has a line marked `← changed`, a difference in the script diff, or variant shots. When the branch changes a style file, also for every other step with a screen, on both passes: a style change can break a screen that the task does not name. Give each judge only the paths of its step and pass (the variant shots too), and tell it the pass (`desktop` or `phone`). Start all judges in one message. Any other step passes with no judge.
@@ -57,6 +59,32 @@ const o=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u
 7. The time cap ends the run. Write each step that you did not reach with `"done": false` and the note `time cap`. A step that you did not reach is never a pass.
 8. Close your tab and stop your daemon: `BU_NAME=<name> browser-harness --reload`.
 
+## Script runner (`dispatch-ui-run`)
+
+Only when `test-env.md` says `UI runner: script`. It replaces the points 1 to 8 of "Runner". The command does the waits, the shots, the text, the OCR, the error record, the layout check, the themes and `run.json`.
+
+1. No `<task>/ui-steps.py` yet: open the pages with `agent-browser --session <BU_NAME>` (`open <url>`, `snapshot -i`, `click @e3`; `set viewport W H` for a phone step) and find each element that `expected.md` names. Close it at the end: `agent-browser --session <BU_NAME> close`.
+2. Write `<task>/ui-steps.py`, one function for each step of `expected.md`, part "UI steps", with the same number and the same action:
+
+```python
+@step(1, "Open /collections/sale", area="page", changed=True)
+def open_sale(page, base):
+    page.goto(base + "/collections/sale")
+
+@step(2, "Open the sort select", area="screen", changed=True, only="desktop")
+def open_sort(page, base):
+    page.get_by_label("Sort by").focus()
+```
+
+   - `area`: what the step names: `"page"` (full page, plus the first screen in `<NN>.view.png`), `"screen"` (the visible part; the text file still holds the whole page), or a selector of one part (for example `role=dialog`). `changed=True` when the step has a line marked `← changed`. `only`: a step that exists on one pass only.
+   - Find elements by what the user sees: `get_by_role`, `get_by_label`, `get_by_text`. Use a CSS selector only when these do not work.
+   - Each function does the action of its step and nothing more, with real clicks. A step with two actions in `expected.md` (select, then `Apply`) stays one function. A step that opens a changed URL can compute it from `page.url`. No `evaluate`, no `force=True`, no `sleep`, no `try`, no `if`, and no check of the result: the judge checks. A native select opens outside the page, so `focus()` shows its options in the text, not in the shot.
+3. Run it: `dispatch-ui-run --task <task> --side <side> --url <url> --branch <branch> --sha <sha>`, with `--error-hosts` from "UI error check" (use the port of this side when it differs), and `--size`, `--theme` and `--themes` from "Screen variants" of `design.md`. Add `--all-steps-themed` when the pane says that the branch changes a style file.
+   The script holds the phone steps too. Find their elements at phone size; the phone sides prove them.
+4. A step that is not done: read `<NN>.tree.txt`. When the element is on the page under another name, correct the locator and run the side again with `--again`. Never change the action of a step, and never add a step to get past a problem. Any other cause is the result: return it.
+
+`run.json` holds `script_sha256`. When it differs between two sides, the script changed between them: say in `report.md` which locator changed.
+
 ## Script diff (`dispatch-ui-diff`)
 
 It reads the expected screen of the step, compares it line by line with the DOM text, and writes JSON:
@@ -71,7 +99,7 @@ The script decides nothing about design. It gives the judge exact facts, so the 
 
 ## Judge (sub-agent `dispatch-ui-judge`)
 
-Input, only these paths: the expected screen of the step (with the `← changed` marks and the sources), `after/<NN>.png`, `<NN>.dom.txt`, `<NN>.ocr.txt`, `judge/<NN>.diff.json`, `before/<NN>.png`, the variant shots `after/<NN>.<variant>.png` with their DOM text, and the source image when the step names one.
+Input, only these paths: the expected screen of the step (with the `← changed` marks and the sources), `after/<NN>.png` (and `<NN>.view.png`, the first screen, when it exists), `<NN>.dom.txt`, `<NN>.ocr.txt`, the `url` of the step in `after/run.json` when it is there, `judge/<NN>.diff.json`, `before/<NN>.png`, the variant shots `after/<NN>.<variant>.png` with their DOM text, and the source image when the step names one.
 
 1. Look at the after shot. Compare each expected line with what the shot shows, word by word, emoji by emoji, row by row, in order. Use the DOM text and the script diff for the exact characters, and the shot for what the text cannot show: the order on screen, the layout, a cut word, a wrong icon, a color, an empty area, a spinner, an error.
 2. Lines without `← changed` must look the same as in the before shot.

@@ -78,7 +78,7 @@ def scan(path, role, seen, costs):
             for b in content:
                 if b.get("type") == "tool_use" and b.get("name") == "Bash":
                     cmd = (b.get("input") or {}).get("command", "")
-                    if "browser-harness" in cmd or "BU_NAME" in cmd:
+                    if any(tool in cmd for tool in ("browser-harness", "BU_NAME", "agent-browser", "dispatch-ui-run")):
                         uses[b.get("id")] = t
                 elif b.get("type") == "tool_result" and b.get("tool_use_id") in uses:
                     t0 = uses.pop(b["tool_use_id"])
