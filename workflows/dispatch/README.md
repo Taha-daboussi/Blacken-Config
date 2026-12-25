@@ -116,6 +116,34 @@ Each user sets the number (0 means no limit). The first value that exists wins:
 
 Held tasks are in `~/.local/share/dispatch/queue/<space>/`. A task that fails to start stays there as a `.failed` file, and `dispatch-queue list` shows it.
 
+## The board: tasks of all machines, and complaints
+
+`dispatch-board --open` starts a web page on this computer (`http://127.0.0.1:4180`, `--port` changes it). It shows this computer and each machine of `hc machine ls`:
+
+- the tasks that wait for you, work, or stopped, with the step, the machine, the lane and the time in the step
+- the notes of a task (`handoff.md`, `report.md`, `plan.md`, ...) and its step times
+- the dispatch version and the project-files version of each machine, the sync errors, and the queue
+- the complaints of the agents
+
+The page changes two things: the state of a complaint, and the answer to a task that waits for you. It listens only on `127.0.0.1`. It sends `board/store.py` to the other machines through `hc exec`, so they need `python3` and no install.
+
+**Answers.** Open a task in "Waits for you". The page shows the full question of the agent with its options. Pick one or write your own text, and press Enter or *Send the answer*. Shift+Enter starts a new line. The board types the answer in the pane with `hc`, on this computer or on another machine, and shows what the agent got. It types only when the pane still asks the same question. It does not answer a permission dialog, a menu that someone already started to fill in, or your own text for a question with previews or with more than one answer: for these, open the pane.
+
+**Complaints.** At step 10 an agent files max 2 complaints about what slowed it down (`dispatch-complain`). They stay on the machine of the task, in `~/.local/share/dispatch/complaints/`.
+
+**Night fixes.** Click "Fix tonight" on a complaint. `dispatch-night` then starts one dispatch task for each repo, on the machine of the complaint. That task opens one PR and never merges it. Risky work (money, production, a migration, a delete, a weaker check) waits for you. `dispatch-night --dry-run` prints the tasks and starts nothing.
+
+The timer is off until you turn it on, on each machine that must run night fixes:
+
+```sh
+cp workflows/dispatch/board/systemd/dispatch-night.* ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now dispatch-night.timer
+```
+
+It runs at 02:00. A computer that sleeps at 02:00 runs it when it wakes up.
+
+Tests: `python3 -B -m unittest discover -s workflows/dispatch/board`
+
 ## Project files (private)
 
 The skill is generic. The facts of one repo (branch names, the gate, the tests, the test envs, the money path, design sources, the team review tool, learned review rules, issue states, boards, team posts, merge) go in a private file:

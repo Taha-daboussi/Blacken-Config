@@ -273,6 +273,10 @@ fi
 task_slug=${slug:-$name}
 task_dir=${XDG_DATA_HOME:-$HOME/.local/share}/dispatch/$repo_name-$task_slug
 mkdir -p "$task_dir"
+version=$(git -C "$here/.." log -1 --format=%h -- .)
+jq -n --arg type "$type" --arg title "$title" --arg repo "$repo_name" --arg branch "${branch:-$on}" --arg pr "$pr" \
+  --arg worktree "$cwd" --arg runner "$runner" --arg version "$version" --argjson started "$(date +%s)" \
+  '{type: $type, title: $title, repo: $repo, branch: $branch, pr: $pr, worktree: $worktree, runner: $runner, version: $version, started: $started}' >"$task_dir/dispatch.json"
 
 head="You are a dispatch task pane (type: $type). Dispatch is done: do not run /dispatch for this task."
 [[ -n $guide ]] && head="$head

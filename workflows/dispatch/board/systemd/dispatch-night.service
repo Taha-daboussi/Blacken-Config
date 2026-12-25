@@ -1,0 +1,8 @@
+[Unit]
+Description=Start the dispatch tasks for the complaints marked "Fix tonight"
+
+[Service]
+Type=oneshot
+KillMode=process
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/dispatch-night

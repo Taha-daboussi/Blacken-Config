@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dispatch board</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f4f6f5, #121615);
+  --panel: light-dark(#ffffff, #1a201e);
+  --line: light-dark(#d5dcd9, #2c3532);
+  --text: light-dark(#17201d, #e4ebe8);
+  --dim: light-dark(#56635e, #97a5a0);
+  --wait: light-dark(#a35400, #f2ab4e);
+  --wait-bg: light-dark(#fdf1e0, #2d2313);
+  --work: light-dark(#0b6e5b, #4fc7ab);
+  --bad: light-dark(#b3261e, #ff8f85);
+  --off: light-dark(#dde3e0, #303a37);
+  --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, sans-serif; }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; }
+button:hover { border-color: var(--dim); }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--work); outline-offset: 2px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
+h1 { font-size: 17px; margin: 0; }
+nav { display: flex; gap: 4px; }
+nav button { border-color: transparent; background: none; }
+nav button[aria-current=page] { background: var(--off); font-weight: 600; }
+#fresh { margin-left: auto; color: var(--dim); font-size: 13px; }
+select, input[type=search] { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+main { max-width: 1240px; margin: 0 auto; padding: 20px 24px 60px; }
+#alerts p { margin: 0 0 8px; color: var(--bad); }
+.machines { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin-bottom: 26px; }
+.machine { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; min-width: 0; }
+.machine b { display: block; }
+.machine span { display: block; font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
+.machine .bad, .bad { color: var(--bad); }
+.machine .old { color: var(--wait); }
+code, .mono { font-family: var(--mono); font-size: .9em; }
+section { margin-bottom: 28px; }
+h2 { font-size: 15px; margin: 0 0 8px; }
+h2 small { color: var(--dim); font-weight: 400; font-size: 14px; }
+details > summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
+.rows { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) 230px 130px 90px; gap: 4px 18px; align-items: center; width: 100%; text-align: left; border: 0; border-radius: 0; border-top: 1px solid var(--line); padding: 10px 14px; background: none; }
+.row:first-child { border-top: 0; }
+button.row:hover, .row[aria-expanded=true] { background: var(--bg); }
+.row > * { min-width: 0; }
+.name { font-weight: 600; overflow-wrap: anywhere; }
+.sub { color: var(--dim); font-size: 13px; overflow-wrap: anywhere; }
+.need { display: inline-block; color: var(--wait); background: var(--wait-bg); border-radius: 4px; padding: 1px 7px; margin-top: 3px; font-size: 14px; }
+.steps { display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px; margin-bottom: 3px; }
+.steps i { height: 7px; background: var(--off); border-radius: 1px; }
+.steps i.on { background: var(--dim); }
+.working .steps i.now { background: var(--work); }
+.waiting .steps i.now { background: var(--wait); }
+.right { text-align: right; font-variant-numeric: tabular-nums; }
+.empty { color: var(--dim); margin: 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 10px; }
+.card h3 { margin: 0 0 2px; font-size: 15px; overflow-wrap: anywhere; }
+.card dl { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 4px 12px; margin: 10px 0; }
+dt { color: var(--dim); }
+dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.go { background: var(--work); border-color: var(--work); color: light-dark(#fff, #0c1a16); font-weight: 600; }
+dialog { border: 0; border-left: 1px solid var(--line); background: var(--panel); color: var(--text); margin: 0 0 0 auto; height: 100dvh; max-height: none; width: min(820px, 100vw); max-width: none; padding: 0; }
+dialog::backdrop { background: rgb(0 0 0 / .45); }
+.top { position: sticky; top: 0; background: var(--panel); border-bottom: 1px solid var(--line); padding: 14px 20px; display: flex; gap: 14px; align-items: flex-start; }
+.top div { flex: 1; min-width: 0; }
+.top h2 { font-size: 17px; margin: 0; overflow-wrap: anywhere; }
+.body { padding: 16px 20px 40px; }
+table { border-collapse: collapse; width: 100%; margin-bottom: 20px; }
+td, th { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid var(--line); font-weight: 400; }
+th { color: var(--dim); font-size: 13px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+.tabs button { padding: 3px 10px; }
+.tabs button[aria-pressed=true] { background: var(--off); font-weight: 600; }
+pre { font: 13px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+#reply:not(:empty) { border: 1px solid var(--wait); border-radius: 8px; padding: 14px 16px; margin: 16px 20px 0; }
+#reply input { accent-color: var(--work); }
+#reply h3 { margin: 0 0 8px; font-size: 15px; }
+#reply fieldset { border: 0; margin: 0 0 14px; padding: 0; min-width: 0; }
+#reply fieldset p { margin: 0 0 8px; }
+#reply legend, #reply .said { padding: 0; margin-bottom: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#reply .said { max-height: 45vh; overflow: auto; }
+#reply label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 6px; cursor: pointer; }
+#reply label:has(:checked) { border-color: var(--work); }
+#reply label > :nth-child(n+3) { grid-column: 2; }
+#reply label pre { overflow-x: auto; white-space: pre; }
+#reply textarea { width: 100%; box-sizing: border-box; min-height: 64px; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; resize: vertical; }
+@media (max-width: 760px) {
+  header, main { padding-left: 14px; padding-right: 14px; }
+  .row { grid-template-columns: minmax(0, 1fr) auto; }
+  .row > :first-child { grid-column: 1 / -1; }
+  .row > :nth-child(3) { display: none; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Dispatch board</h1>
+  <nav aria-label="Views">
+    <button data-view="tasks">Tasks</button>
+    <button data-view="complaints">Complaints</button>
+  </nav>
+  <select id="machine" aria-label="Machine"></select>
+  <select id="repo" aria-label="Repo"></select>
+  <input id="find" type="search" placeholder="Find a task" aria-label="Find a task">
+  <span id="fresh" role="status"></span>
+</header>
+<main>
+  <div id="alerts" role="alert"></div>
+  <div id="view"><p class="empty">Reading the machines…</p></div>
+</main>
+<dialog id="detail" aria-labelledby="dtitle"></dialog>
+<script>
+const $ = s => document.querySelector(s)
+const el = (tag, props = {}, ...kids) => {
+  const n = document.createElement(tag)
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') n.className = v
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v)
+    else if (v !== null && v !== undefined && v !== false) n.setAttribute(k, v === true ? '' : v)
+  }
+  n.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== false))
+  return n
+}
+const GROUPS = [
+  ['waiting', 'Waits for you'],
+  ['working', 'Working'],
+  ['idle', 'Stopped, pane still open'],
+]
+const KEYS = 'Enter sends the answer. Shift+Enter starts a new line.'
+const STATE_TEXT = { open: 'Open', tonight: 'Fix tonight', started: 'Fix started', failed: 'Night start failed', closed: 'Closed' }
+let state = null, view = location.hash === '#complaints' ? 'complaints' : 'tasks', shown = '', problem = '', opened = null
+const folds = new Set()
+
+const label = name => name === 'here' ? 'This computer' : name
+const span = s => {
+  s = Math.max(0, Math.round(s))
+  if (s < 60) return `${s} s`
+  if (s < 3600) return `${Math.floor(s / 60)} min`
+  if (s < 86400) return `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`
+  return `${Math.floor(s / 86400)} d`
+}
+const ago = at => span(Date.now() / 1000 - at)
+const clock = at => new Date(at * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+const online = () => state.machines.filter(m => m.data)
+const newest = () => online().map(m => m.data.version).filter(Boolean).sort((a, b) => b.at - a.at)[0]
+
+function keep(item) {
+  const m = $('#machine').value, r = $('#repo').value, q = $('#find').value.trim().toLowerCase()
+  return (!m || item.machine === m) && (!r || item.repo === r)
+    && (!q || [item.title, item.id, item.repo, item.branch, item.wait_msg, item.what].some(x => (x || '').toLowerCase().includes(q)))
+}
+
+function options(select, first, values, text) {
+  const old = select.value
+  select.replaceChildren(el('option', { value: '' }, first), ...values.map(v => el('option', { value: v }, text ? text(v) : v)))
+  select.value = values.includes(old) ? old : ''
+}
+
+function machineCard(m) {
+  const d = m.data, top = newest()
+  if (!d) return el('div', { class: 'machine' }, el('b', {}, label(m.name)), el('span', { class: 'bad' }, m.error))
+  if (!d.installed && !d.tasks.length) return null
+  const live = d.tasks.filter(t => t.status === 'working' || t.status === 'waiting').length
+  const differs = d.version && top && d.version.commit !== top.commit
+  return el('div', { class: 'machine' },
+    el('b', {}, label(m.name)),
+    el('span', {}, `${live} live, ${d.queue.length} in the queue`),
+    el('span', { class: differs ? 'old' : '' }, d.version
+      ? ['dispatch ', el('code', {}, d.version.commit), ` from ${clock(d.version.at)}`, differs ? ', not the newest' : '']
+      : 'dispatch version not known'),
+    d.config && el('span', {}, 'project files ', el('code', {}, d.config.commit)),
+    d.sync_errors.map(e => el('span', { class: 'bad' }, e)))
+}
+
+function taskRow(t) {
+  const bar = el('span', { class: 'steps', 'aria-hidden': 'true' })
+  for (let i = 1; i <= 10; i++) bar.append(el('i', { class: i === t.n ? 'on now' : i < t.n ? 'on' : '' }))
+  return el('button', { class: `row ${t.status}`, 'data-key': `${t.machine}/${t.id}`, onclick: () => openTask(t) },
+    el('span', {},
+      el('span', { class: 'name' }, t.title), el('br'),
+      el('span', { class: 'sub' }, [t.repo, t.where, t.lane && `${t.lane} lane`].filter(Boolean).join(' · ')),
+      t.status === 'waiting' && t.wait_msg ? [el('br'), el('span', { class: 'need' }, t.wait_msg)] : null,
+      t.status === 'waiting' && t.pane ? [el('br'), el('span', { class: 'sub' }, 'Open it to answer')] : null),
+    el('span', {}, bar, el('span', { class: 'sub' }, `${t.n}/10 ${t.label}`)),
+    el('span', { class: 'sub' }, label(t.machine)),
+    el('span', { class: 'right sub' }, ago(t.since)))
+}
+
+const rows = list => el('div', { class: 'rows' }, list.map(taskRow))
+
+function fold(id, title, list, make) {
+  if (!list.length) return null
+  const d = el('details', { open: folds.has(id) || !!$('#find').value.trim() }, el('summary', {}, `${title} (${list.length})`))
+  const fill = () => { if (d.open && d.children.length === 1) d.append(make(list)) }
+  d.addEventListener('toggle', () => { d.open ? folds.add(id) : folds.delete(id); fill() })
+  fill()
+  return el('section', {}, d)
+}
+
+function tasksView() {
+  const all = online().flatMap(m => m.data.tasks).filter(keep).sort((a, b) => b.since - a.since)
+  const held = online().flatMap(m => m.data.queue.map(q => ({ ...q, machine: m.name }))).filter(keep)
+  const by = s => all.filter(t => t.status === s)
+  const off = online().filter(m => !m.data.installed && !m.data.tasks.length).map(m => m.name)
+  return [
+    el('div', { class: 'machines' }, state.machines.map(machineCard)),
+    GROUPS.map(([s, title]) => {
+      const list = by(s)
+      if (!list.length && s === 'idle') return null
+      return el('section', {}, el('h2', {}, title, ' ', el('small', {}, String(list.length))),
+        list.length ? rows(list) : el('p', { class: 'empty' }, s === 'waiting' ? 'No task waits for you.' : 'No agent works now.'))
+    }),
+    held.length ? el('section', {}, el('h2', {}, 'In the queue ', el('small', {}, String(held.length))),
+      el('div', { class: 'rows' }, held.map(q => el('div', { class: 'row' },
+        el('span', {}, el('span', { class: 'name' }, q.title), el('br'), el('span', { class: 'sub' }, q.repo)),
+        el('span', { class: q.failed ? 'bad' : 'sub' }, q.failed ? 'The start failed' : 'Starts when a pane is free'),
+        el('span', { class: 'sub' }, label(q.machine)), el('span'))))) : null,
+    fold('gone', 'Not finished, pane closed', by('gone'), rows),
+    off.length ? el('p', { class: 'empty' }, `No dispatch on: ${off.join(', ')}.`) : null,
+  ]
+}
+
+async function mark(c, to, button) {
+  button.disabled = true
+  try {
+    const r = await fetch('/api/complaint', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dispatch-Board': '1' }, body: JSON.stringify({ machine: c.machine, id: c.id, state: to }) })
+    const out = await r.json()
+    if (!r.ok) throw new Error(out.error)
+    problem = ''
+    await load()
+  } catch (e) {
+    problem = `Could not change ${c.id}: ${e.message}`
+    button.disabled = false
+    alerts()
+  }
+}
+
+function complaintCard(c) {
+  const act = (text, to, cls) => el('button', { class: cls || '', onclick: e => mark(c, to, e.currentTarget) }, text)
+  const acts = {
+    open: [act('Fix tonight', 'tonight', 'go'), act('Close', 'closed')],
+    tonight: [act('Remove from tonight', 'open'), act('Close', 'closed')],
+    started: [act('Reopen', 'open'), act('Close', 'closed')],
+    failed: [act('Try again tonight', 'tonight', 'go'), act('Close', 'closed')],
+    closed: [act('Reopen', 'open')],
+  }[c.state]
+  return el('article', { class: 'card' },
+    el('h3', {}, c.title),
+    el('span', { class: 'sub' }, [c.repo, label(c.machine), `from ${c.task}`, c.step && `step ${c.step}`, `${ago(c.created)} ago`].filter(Boolean).join(' · ')),
+    el('dl', {}, el('dt', {}, 'Happened'), el('dd', {}, c.what), el('dt', {}, 'Reproduce'), el('dd', { class: 'mono' }, c.reproduce),
+      el('dt', {}, 'Cost'), el('dd', {}, c.cost),
+      c.fix_task ? [el('dt', {}, 'Fix task'), el('dd', {}, c.fix_task)] : null,
+      c.error ? [el('dt', {}, 'Error'), el('dd', { class: 'bad' }, c.error)] : null),
+    el('div', { class: 'acts' }, acts))
+}
+
+function complaintsView() {
+  const all = online().flatMap(m => m.data.complaints.map(c => ({ ...c, machine: m.name }))).filter(keep).sort((a, b) => b.created - a.created)
+  if (!all.length) return el('p', { class: 'empty' }, 'No complaints. An agent files max 2 at the end of a task.')
+  return ['failed', 'tonight', 'open', 'started'].map(s => {
+    const list = all.filter(c => c.state === s)
+    return list.length ? el('section', {}, el('h2', {}, STATE_TEXT[s], ' ', el('small', {}, String(list.length))), list.map(complaintCard)) : null
+  }).concat(fold('closed', 'Closed', all.filter(c => c.state === 'closed'), list => el('div', {}, list.map(complaintCard))))
+}
+
+async function call(path, body) {
+  const r = await fetch(path, body && { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dispatch-Board': '1' }, body: JSON.stringify(body) })
+  const out = await r.json()
+  if (!r.ok) throw new Error(out.error)
+  return out
+}
+
+function questionField(q, i) {
+  const kind = q.multi ? 'checkbox' : 'radio'
+  const choice = (value, ...kids) => el('label', {}, el('input', { type: kind, name: `q${i}`, value }), ...kids)
+  const own = el('textarea', { 'aria-label': 'Your own answer', placeholder: KEYS })
+  const write = !q.own ? null : choice('own', el('span', {}, 'Write your own answer'), own)
+  own.addEventListener('input', () => { write.querySelector('input').checked = true })
+  const box = el('fieldset', {}, el('legend', {}, q.question),
+    q.multi && el('p', { class: 'sub' }, 'You can pick more than one.'),
+    q.options.map((o, n) => choice(n, el('b', {}, o.label), o.description && el('span', { class: 'sub' }, o.description), o.preview && el('pre', {}, o.preview))), write,
+    !q.own && el('p', { class: 'sub' }, 'To write your own answer to this one, open the pane.'))
+  const read = () => {
+    const on = [...box.querySelectorAll('input:checked')].map(x => x.value)
+    if (!on.length || (on[0] === 'own' && !own.value.trim())) return null
+    return on[0] === 'own' ? { text: own.value } : { pick: on.map(Number) }
+  }
+  return { box, read }
+}
+
+async function reply(t, box, mine) {
+  const show = (...kids) => { if (opened === mine) box.replaceChildren(...kids.flat().filter(Boolean)) }
+  const again = text => el('button', { type: 'button', onclick: () => reply(t, box, mine) }, text)
+  show(el('p', { class: 'empty' }, 'Reading the question…'))
+  try {
+    const ask = await call(`/api/ask?${new URLSearchParams({ machine: t.machine, task: t.id })}`)
+    if (ask.mode === 'busy') {
+      load()
+      return show(el('p', { class: 'empty' }, 'This task does not wait for you now.'), again('Read again'))
+    }
+    if (ask.mode === 'pane') {
+      return show(el('h3', {}, 'Answer this one in the pane'), el('p', {}, `${ask.why} Pane: ${t.where || t.terminal}`), ask.screen && el('pre', {}, ask.screen), again('Read again'))
+    }
+    const text = el('textarea', { 'aria-label': 'Your answer', placeholder: KEYS })
+    const fields = ask.mode === 'menu' ? ask.questions.map(questionField)
+      : [{ box: el('div', {}, el('div', { class: 'said' }, ask.said), text), read: () => text.value.trim() ? { text: text.value } : null }]
+    const note = el('p', { class: 'bad', role: 'alert' }), send = el('button', { class: 'go' }, 'Send the answer')
+    show(el('h3', {}, 'The agent waits for your answer'), el('form', { onkeydown: e => {
+      if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.target.type === 'submit') return
+      e.preventDefault()
+      send.click()
+    }, onsubmit: async e => {
+      e.preventDefault()
+      const answers = fields.map(f => f.read())
+      if (answers.includes(null)) { note.textContent = 'Answer each question first.'; return }
+      send.disabled = true
+      note.textContent = ''
+      send.textContent = 'Sending…'
+      try {
+        const out = await call('/api/answer', { machine: t.machine, task: t.id, id: ask.id, answers })
+        show(el('h3', {}, 'The agent has your answer'), el('p', { class: 'said' }, out.got), again('Look for the next question'))
+        load()
+      } catch (e) {
+        note.textContent = `Not confirmed: ${e.message}`
+        send.disabled = false
+        send.textContent = 'Send the answer'
+      }
+    } }, fields.map(f => f.box), note, el('div', { class: 'acts' }, send, el('span', { class: 'sub' }, `To: ${t.title}`))))
+  } catch (e) {
+    show(el('p', { class: 'bad' }, `Could not read the question: ${e.message}`), again('Read again'))
+  }
+}
+
+async function openTask(t) {
+  const d = $('#detail'), ask = el('div', { id: 'reply' }), body = el('div', { class: 'body' }, el('p', { class: 'empty' }, 'Reading the notes…'))
+  const mine = opened = {}
+  d.replaceChildren(el('div', { class: 'top' },
+    el('div', {}, el('h2', { id: 'dtitle' }, t.title),
+      el('span', { class: 'sub' }, [t.repo, label(t.machine), t.branch, t.version && `dispatch ${t.version}`, t.cost && `$${t.cost}`].filter(Boolean).join(' · '))),
+    el('button', { onclick: () => d.close() }, 'Close')), body)
+  d.showModal()
+  if (t.status === 'waiting' && t.pane) {
+    body.before(ask)
+    reply(t, ask, mine)
+  }
+  if (!t.has_folder) return body.replaceChildren(el('p', { class: 'empty' }, 'This pane has no task folder, so it has no notes.'))
+  try {
+    const r = await fetch(`/api/task?${new URLSearchParams({ machine: t.machine, task: t.id })}`)
+    const out = await r.json()
+    if (opened !== mine) return
+    if (!r.ok) throw new Error(out.error)
+    const text = el('pre'), tabs = el('div', { class: 'tabs' })
+    const pick = (note, b) => {
+      for (const x of tabs.children) x.setAttribute('aria-pressed', x === b)
+      text.textContent = note.text + (note.cut ? `\n\n[The file is longer. Read it at ${out.folder}/${note.name}]` : '')
+    }
+    for (const note of out.notes) {
+      const b = el('button', { onclick: () => pick(note, b) }, note.name.replace('.md', ''))
+      tabs.append(b)
+    }
+    const end = i => out.steps[i + 1] ? out.steps[i + 1].at : t.status === 'done' || t.status === 'gone' ? null : Date.now() / 1000
+    body.replaceChildren(
+      el('p', { class: 'sub' }, 'Folder: ', el('code', {}, out.folder)),
+      el('table', {}, el('tr', {}, ['Start', 'Step', 'Time', ''].map(x => el('th', {}, x))),
+        out.steps.map((s, i) => el('tr', {}, el('td', {}, clock(s.at)), el('td', {}, `${s.n} ${s.label}`),
+          el('td', {}, end(i) === null ? '' : span(end(i) - s.at)), el('td', {}, s.waiting ? 'waited for you' : '')))),
+      out.notes.length ? tabs : el('p', { class: 'empty' }, 'This task has no notes.'), text)
+    if (out.notes.length) pick(out.notes[0], tabs.firstChild)
+  } catch (e) {
+    if (opened === mine) body.replaceChildren(el('p', { class: 'bad' }, `Could not read the notes: ${e.message}`))
+  }
+}
+
+function alerts() {
+  $('#alerts').replaceChildren(...[problem, ...(state ? state.errors : [])].filter(Boolean).map(e => el('p', {}, e)))
+}
+
+function render() {
+  const items = online().flatMap(m => [...m.data.tasks, ...m.data.complaints])
+  options($('#machine'), 'All machines', online().filter(m => m.data.installed || m.data.tasks.length).map(m => m.name), label)
+  options($('#repo'), 'All repos', [...new Set(items.map(i => i.repo).filter(Boolean))].sort())
+  const open = online().flatMap(m => m.data.complaints).filter(c => c.state === 'open' || c.state === 'failed').length
+  for (const b of document.querySelectorAll('nav button')) {
+    b.toggleAttribute('aria-current', false)
+    if (b.dataset.view === view) b.setAttribute('aria-current', 'page')
+    if (b.dataset.view === 'complaints') b.textContent = open ? `Complaints (${open})` : 'Complaints'
+  }
+  const focus = document.activeElement?.dataset?.key
+  $('#view').replaceChildren(...[view === 'tasks' ? tasksView() : complaintsView()].flat(3).filter(Boolean))
+  if (focus) document.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus()
+  alerts()
+}
+
+async function load() {
+  try {
+    const r = await fetch('/api/state')
+    const out = await r.json()
+    if (!r.ok) throw new Error(out.error)
+    state = out
+    const now = JSON.stringify(out.machines.map(m => ({ ...m, data: m.data && { ...m.data, now: 0 } })))
+    if (now !== shown || Date.now() - render.at > 60000) { shown = now; render.at = Date.now(); render() }
+    $('#fresh').textContent = `Read at ${new Date(out.at * 1000).toLocaleTimeString()}`
+    $('#fresh').className = ''
+  } catch (e) {
+    $('#fresh').textContent = `Not updated: ${e.message}. Is dispatch-board running?`
+    $('#fresh').className = 'bad'
+  }
+}
+
+for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => { view = b.dataset.view; history.replaceState(null, '', `#${view}`); if (state) render() })
+for (const s of ['#machine', '#repo']) $(s).addEventListener('change', () => state && render())
+$('#find').addEventListener('input', () => state && render())
+const panel = $('#detail')
+const outside = e => e.target === panel && e.clientX < panel.getBoundingClientRect().left
+let pressedOutside = false
+panel.addEventListener('close', () => { if (!panel.open) opened = null })
+panel.addEventListener('pointerdown', e => { pressedOutside = outside(e) })
+panel.addEventListener('click', e => { if (pressedOutside && outside(e)) panel.close() })
+load()
+setInterval(() => document.hidden || load(), 10000)
+document.addEventListener('visibilitychange', () => document.hidden || load())
+</script>
+</body>
+</html>

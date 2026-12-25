@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+import sys
+import webbrowser
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "board"))
+import server
+
+ap = argparse.ArgumentParser(prog="dispatch-board", description="Local web page: the dispatch tasks, notes, versions and complaints of this computer and each herdr machine. It listens only on 127.0.0.1.")
+ap.add_argument("--port", type=int, default=4180)
+ap.add_argument("--open", action="store_true", help="open the page in the browser")
+ap.add_argument("--json", action="store_true", help="print the state one time and exit")
+args = ap.parse_args()
+
+if args.json:
+    print(json.dumps(server.Board().get(), indent=1, ensure_ascii=False))
+    sys.exit()
+try:
+    srv = server.serve(args.port)
+except OSError as e:
+    sys.exit(f"dispatch-board: cannot listen on 127.0.0.1:{args.port}: {e}")
+url = f"http://127.0.0.1:{args.port}"
+print(f"dispatch-board: {url} (ctrl+c stops it)", flush=True)
+if args.open:
+    webbrowser.open(url)
+try:
+    srv.serve_forever()
+except KeyboardInterrupt:
+    pass
