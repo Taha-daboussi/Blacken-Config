@@ -10,6 +10,7 @@ import store
 FOLDER = os.path.join(store.STATE, "summaries")
 MODEL = os.environ.get("DISPATCH_SUMMARY_MODEL") or "claude-sonnet-5-6"
 TIMEOUT = 90
+BRIEF = 500
 PARENT = re.compile(r"^(CLAUDECODE|CLAUDE_CODE_(?!TMPDIR$|OAUTH_TOKEN$|USE_).*|HC_.*|DISPATCH_.*)$")
 PROMPT = """You shorten one work note of a coding agent for its owner. The owner has ADHD and is not a native English speaker. The owner wants to know in 10 seconds what matters.
 

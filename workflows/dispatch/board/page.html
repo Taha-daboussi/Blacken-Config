@@ -140,7 +140,6 @@ const GROUPS = [
   ['working', 'Working'],
   ['idle', 'Stopped, pane still open'],
 ]
-const BRIEF = 500
 const KEYS = 'Enter sends the answer. Shift+Enter starts a new line.'
 const STATE_TEXT = { open: 'Open', tonight: 'Fix tonight', started: 'Fix started', failed: 'Night start failed', closed: 'Closed' }
 let state = null, view = location.hash === '#complaints' ? 'complaints' : 'tasks', shown = '', problem = '', opened = null
@@ -381,19 +380,19 @@ async function openTask(t) {
       for (const x of tabs.children) x.setAttribute('aria-pressed', x === b)
       text.textContent = note.text + (note.cut ? `\n\n[The file is longer. Read it at ${out.folder}/${note.name}]` : '')
       picked = note
-      full.open = note.text.length < BRIEF
+      full.open = note.brief
       shorten(note)
     }
+    const write = note => note.wait ||= call('/api/summary', { machine: t.machine, task: t.id, note: note.name })
+      .then(got => { note.short = got.short }).finally(() => { note.wait = null })
     const shorten = async note => {
-      if (note.text.length < BRIEF) return short.replaceChildren()
+      if (note.brief) return short.replaceChildren()
       if (note.short) return short.replaceChildren(...points(note.short))
       short.replaceChildren(el('p', { class: 'empty' }, 'Writing the short version…'))
       try {
-        note.wait ||= call('/api/summary', { machine: t.machine, task: t.id, note: note.name })
-        note.short = (await note.wait).short
+        await write(note)
         if (picked === note) short.replaceChildren(...points(note.short))
       } catch (e) {
-        note.wait = null
         if (picked !== note) return
         full.open = true
         short.replaceChildren(el('p', { class: 'bad' }, `No short version: ${e.message}`), el('button', { onclick: () => shorten(note) }, 'Try again'))
@@ -411,6 +410,7 @@ async function openTask(t) {
           el('td', {}, end(i) === null ? '' : span(end(i) - s.at)), el('td', {}, s.waiting ? 'waited for you' : '')))),
       ...out.notes.length ? [tabs, short, full] : [el('p', { class: 'empty' }, 'This task has no notes.')])
     if (out.notes.length) pick(out.notes[0], tabs.firstChild)
+    for (const note of out.notes) if (!note.brief && !note.short) write(note).catch(() => {})
   } catch (e) {
     if (opened === mine) body.replaceChildren(el('p', { class: 'bad' }, `Could not read the notes: ${e.message}`))
   }

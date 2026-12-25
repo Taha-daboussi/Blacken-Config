@@ -405,6 +405,36 @@ class Web(Base):
         self.assertIn("second text", self.short()[1]["short"])
         self.assertEqual(self.runs(), 2)
 
+    def test_notes_of_live_tasks_get_a_summary_without_a_click(self):
+        self.claude("echo Good.")
+        old = time.time() - 60
+        for name, text in (("handoff.md", "a" * 600), ("plan.md", "b" * 600), ("task.md", "tiny")):
+            os.utime(self.write(f"data/dispatch/shop-a/{name}", text), (old, old))
+        self.write("data/dispatch/shop-a/report.md", "c" * 600)
+        self.task("shop-a", (100, 1, "intake", 0))
+        board = server.Board()
+
+        def rounds(status, count=1):
+            for _ in range(count):
+                snap = store.snapshot()
+                snap["tasks"][0]["status"] = status
+                board.files = {("here", "shop-a"): snap["tasks"][0].pop("files")}
+                board.state = {"machines": [{"name": "here", "data": snap}], "at": time.time(), "errors": []}
+                for job in board.new_notes():
+                    board.build(job)
+            return self.runs()
+        self.assertEqual(rounds("done"), 0)
+        self.assertEqual(rounds("working", 2), 2)
+        self.assertEqual({n["name"]: n["short"] for n in board.detail("here", "shop-a")["notes"]},
+                         {"handoff.md": "Good.", "plan.md": "Good.", "task.md": None, "report.md": None})
+        self.claude("echo 'usage limit reached'; exit 1")
+        os.utime(self.write("data/dispatch/shop-a/handoff.md", "d" * 600), (old + 5, old + 5))
+        self.assertEqual(rounds("waiting", 2), 3)
+        self.assertEqual(board.failed[("here", "shop-a")][1], "usage limit reached")
+        board.failed[("here", "shop-a")] = (0, "")
+        self.claude("echo Good.")
+        self.assertEqual((rounds("idle"), board.failed), (4, {}))
+
     def test_a_failed_summary_shows_why_and_is_not_saved(self):
         self.write("data/dispatch/shop-a/handoff.md", "text")
         self.claude("echo 'usage limit reached'; exit 1")

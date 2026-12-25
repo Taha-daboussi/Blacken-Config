@@ -4,6 +4,7 @@ import re
 import subprocess
 import threading
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -16,6 +17,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LOCAL = "here"
 FRESH = 15
 TIMEOUT = panes.TIMEOUT
+EVERY = 30
+QUIET = 20
+RETRY = 600
+LIVE = ("waiting", "working", "idle")
 
 
 def remote_machines():
@@ -84,6 +89,7 @@ class Board:
         self.reading = threading.Lock()
         self.typing = threading.Lock()
         self.stale = False
+        self.files, self.built, self.failed = {}, {}, {}
 
     def old(self):
         return self.stale or time.time() - self.state["at"] > FRESH
@@ -112,7 +118,46 @@ class Board:
 
         rows = [{"name": LOCAL, "state": "connected"}] + machines
         with ThreadPoolExecutor(max_workers=len(rows)) as pool:
-            return {"machines": list(pool.map(one, rows)), "at": int(time.time()), "errors": errors}
+            found = list(pool.map(one, rows))
+        self.files = {(m["name"], t["id"]): t.pop("files", {}) for m in found if m["data"] for t in m["data"]["tasks"]}
+        whys = [why for _, why in list(self.failed.values())]
+        errors += [f"No short version for the notes of {whys.count(w)} task(s), next try in {RETRY // 60} minutes: {w}" for w in sorted(set(whys))]
+        return {"machines": found, "at": int(time.time()), "errors": errors}
+
+    def new_notes(self):
+        jobs = []
+        for m in self.state["machines"]:
+            for t in m["data"]["tasks"] if m["data"] else []:
+                key = (m["name"], t["id"])
+                names = {n: at for n, at in self.files.get(key, {}).items()
+                         if self.built.get((*key, n)) != at and m["data"]["now"] - at >= QUIET}
+                if t["status"] in LIVE and names and time.time() - self.failed.get(key, (0, ""))[0] >= RETRY:
+                    jobs.append((LIVE.index(t["status"]), key, names))
+        return [(key, names) for _, key, names in sorted(jobs, key=lambda j: j[0])]
+
+    def build(self, job):
+        key, names = job
+        try:
+            for note in run_store(key[0], "detail", key[1])["notes"]:
+                if note["name"] in names:
+                    if len(note["text"]) >= summary.BRIEF:
+                        summary.make(*key, note["name"], note["text"])
+                    self.built[(*key, note["name"])] = names[note["name"]]
+            self.failed.pop(key, None)
+        except (store.StoreError, OSError, subprocess.TimeoutExpired) as e:
+            self.failed[key] = (time.time(), str(e))
+
+    def keep(self):
+        while True:
+            try:
+                self.refresh()
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    list(pool.map(self.build, self.new_notes()))
+                self.failed.pop(None, None)
+            except Exception as e:
+                traceback.print_exc()
+                self.failed[None] = (time.time(), str(e))
+            time.sleep(EVERY)
 
     def refresh(self):
         if not self.reading.acquire(blocking=not self.state["at"]):
@@ -142,6 +187,7 @@ class Board:
     def detail(self, machine, name):
         out = run_store(machine, "detail", name)
         for note in out["notes"]:
+            note["brief"] = len(note["text"]) < summary.BRIEF
             note["short"] = summary.saved(machine, name, note["name"], note["text"])
         return out
 
@@ -287,6 +333,8 @@ def handler(board, port):
 
 
 def serve(port):
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler(Board(), port))
+    board = Board()
+    server = ThreadingHTTPServer(("127.0.0.1", port), handler(board, port))
     server.daemon_threads = True
+    threading.Thread(target=board.keep, daemon=True).start()
     return server
