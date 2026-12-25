@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlparse
 
 import panes
 import store
+import summary
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOCAL = "here"
@@ -138,6 +139,18 @@ class Board:
     def known(self, machine):
         return machine == LOCAL or any(m["name"] == machine for m in self.get()["machines"])
 
+    def detail(self, machine, name):
+        out = run_store(machine, "detail", name)
+        for note in out["notes"]:
+            note["short"] = summary.saved(machine, name, note["name"], note["text"])
+        return out
+
+    def short(self, machine, name, wanted):
+        for note in run_store(machine, "detail", name)["notes"]:
+            if note["name"] == wanted:
+                return {"short": summary.make(machine, name, wanted, note["text"])}
+        raise store.StoreError("This task has no such note now.")
+
     def mark(self, machine, cid, state):
         record = run_store(machine, "mark", cid, state)
         with self.lock:
@@ -231,7 +244,7 @@ def handler(board, port):
                 machine, task = query.get("machine", ""), query.get("task", "")
                 if not board.known(machine) or not store.SAFE.match(task):
                     return self.reply(400, {"error": "unknown machine or bad task name"})
-                return self.answer((lambda: board.ask(machine, task)) if url.path == "/api/ask" else lambda: run_store(machine, "detail", task))
+                return self.answer((lambda: board.ask(machine, task)) if url.path == "/api/ask" else lambda: board.detail(machine, task))
             return self.reply(404, {"error": "not found"})
 
         def do_POST(self):
@@ -240,7 +253,7 @@ def handler(board, port):
                 return self.reply(403, {"error": "wrong host or origin"})
             if self.headers.get("X-Dispatch-Board") != "1":
                 return self.reply(403, {"error": "the X-Dispatch-Board header is missing"})
-            if self.path not in ("/api/complaint", "/api/answer"):
+            if self.path not in ("/api/complaint", "/api/answer", "/api/summary"):
                 return self.reply(404, {"error": "not found"})
             size = self.headers.get("Content-Length") or "0"
             if not re.fullmatch(r"\d{1,5}", size):
@@ -250,12 +263,18 @@ def handler(board, port):
                 machine = str(body["machine"])
                 if self.path == "/api/answer":
                     task, seen, answers = str(body["task"]), str(body["id"]), [dict(a) for a in body["answers"]]
+                elif self.path == "/api/summary":
+                    task, note = str(body["task"]), str(body["note"])
                 else:
                     cid, state = str(body["id"]), str(body["state"])
             except (ValueError, KeyError, TypeError):
                 return self.reply(400, {"error": "a field is missing, or the body is not JSON"})
             if not board.known(machine):
                 return self.reply(400, {"error": "unknown machine"})
+            if self.path == "/api/summary":
+                if not store.SAFE.match(task) or note not in store.NOTES:
+                    return self.reply(400, {"error": "bad task or note name"})
+                return self.answer(lambda: board.short(machine, task, note))
             if self.path == "/api/answer":
                 if not store.SAFE.match(task):
                     return self.reply(400, {"error": "bad task name"})
