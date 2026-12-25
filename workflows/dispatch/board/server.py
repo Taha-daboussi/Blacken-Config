@@ -1,7 +1,6 @@
 import json
 import os
 import re
-import shutil
 import subprocess
 import threading
 import time
@@ -9,32 +8,26 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import panes
 import store
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOCAL = "here"
 FRESH = 15
-TIMEOUT = 40
-
-
-def hc_json(*args):
-    out = subprocess.run(["hc", *args], capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL)
-    if out.returncode:
-        raise store.StoreError(f"hc {' '.join(args)} failed: {(out.stderr or out.stdout).strip()[:300]}")
-    return json.loads(out.stdout)
+TIMEOUT = panes.TIMEOUT
 
 
 def remote_machines():
-    if not shutil.which("hc"):
+    if not panes.installed():
         return []
-    return [{"name": m["name"], "state": m["state"], "why": m.get("why")} for m in hc_json("machine", "ls")["machines"]]
+    return [{"name": m["name"], "state": m["state"], "why": m.get("why")} for m in panes.hc_json("machine", "ls")["machines"]]
 
 
 def terminals():
-    if not shutil.which("hc"):
+    if not panes.installed():
         return {}
     live = {}
-    for t in hc_json("ls")["terminals"]:
+    for t in panes.hc_json("ls")["terminals"]:
         machine, _, address = t["address"].rpartition("/")
         if t.get("state") == "live":
             live[(machine or LOCAL, address)] = {"status": t.get("status"), "where": t.get("where")}
@@ -63,7 +56,7 @@ def status_of(task, pane, tmux_live):
         return "done"
     if pane and pane["status"] == "working":
         return "working"
-    if (pane or tmux_live) and task["waiting"]:
+    if (pane or tmux_live) and task["waiting"] or pane and pane["status"] == "blocked":
         return "waiting"
     if task["n"] == 10 and not task["waiting"]:
         return "done"
@@ -78,6 +71,7 @@ def attach_live(machine, snap, live):
         pane = live.get((machine, t["terminal"])) if t["terminal"] else None
         t["machine"] = machine
         t["status"] = status_of(t, pane, t["terminal"] in tmux)
+        t["pane"] = bool(pane)
         t["where"] = pane["where"] if pane else None
     return snap
 
@@ -87,6 +81,11 @@ class Board:
         self.lock = threading.Lock()
         self.state = {"machines": [], "at": 0, "errors": []}
         self.reading = threading.Lock()
+        self.typing = threading.Lock()
+        self.stale = False
+
+    def old(self):
+        return self.stale or time.time() - self.state["at"] > FRESH
 
     def collect(self):
         errors, live, machines = [], {}, []
@@ -118,7 +117,8 @@ class Board:
         if not self.reading.acquire(blocking=not self.state["at"]):
             return
         try:
-            if time.time() - self.state["at"] > FRESH:
+            if self.old():
+                self.stale = False
                 state = self.collect()
                 with self.lock:
                     self.state = state
@@ -129,7 +129,7 @@ class Board:
         at = self.state["at"]
         if not at:
             self.refresh()
-        elif time.time() - at > FRESH:
+        elif self.old():
             threading.Thread(target=self.refresh, daemon=True).start()
         with self.lock:
             return self.state
@@ -144,6 +144,27 @@ class Board:
                 if m["name"] == machine and m["data"]:
                     m["data"]["complaints"] = [record if c["id"] == cid else c for c in m["data"]["complaints"]]
         return record
+
+    def pane(self, machine, name):
+        for m in self.get()["machines"]:
+            for t in m["data"]["tasks"] if m["name"] == machine and m["data"] else []:
+                if t["id"] == name:
+                    if t["status"] != "waiting" or not t["pane"]:
+                        raise store.StoreError("This task does not wait for you in a pane that the board can reach.")
+                    return t["terminal"] if machine == LOCAL else f"{machine}/{t['terminal']}"
+        raise store.StoreError("This task is not on the board.")
+
+    def ask(self, machine, name):
+        return panes.ask(self.pane(machine, name), lambda pid: run_store(machine, "talk", pid))
+
+    def reply(self, machine, name, seen, answers):
+        if not self.typing.acquire(blocking=False):
+            raise store.StoreError("The board sends another answer now. Try again in a few seconds.")
+        try:
+            return panes.answer(self.pane(machine, name), lambda pid: run_store(machine, "talk", pid), seen, answers)
+        finally:
+            self.stale = True
+            self.typing.release()
 
 
 def handler(board, port):
@@ -182,11 +203,11 @@ def handler(board, port):
                     return self.reply(200, f.read(), "text/html")
             if url.path == "/api/state":
                 return self.answer(board.get)
-            if url.path == "/api/task":
+            if url.path in ("/api/task", "/api/ask"):
                 machine, task = query.get("machine", ""), query.get("task", "")
                 if not board.known(machine) or not store.SAFE.match(task):
                     return self.reply(400, {"error": "unknown machine or bad task name"})
-                return self.answer(lambda: run_store(machine, "detail", task))
+                return self.answer((lambda: board.ask(machine, task)) if url.path == "/api/ask" else lambda: run_store(machine, "detail", task))
             return self.reply(404, {"error": "not found"})
 
         def do_POST(self):
@@ -195,18 +216,28 @@ def handler(board, port):
                 return self.reply(403, {"error": "wrong host or origin"})
             if self.headers.get("X-Dispatch-Board") != "1":
                 return self.reply(403, {"error": "the X-Dispatch-Board header is missing"})
-            if self.path != "/api/complaint":
+            if self.path not in ("/api/complaint", "/api/answer"):
                 return self.reply(404, {"error": "not found"})
             size = self.headers.get("Content-Length") or "0"
-            if not re.fullmatch(r"\d{1,4}", size):
+            if not re.fullmatch(r"\d{1,5}", size):
                 return self.reply(400, {"error": "bad body size"})
             try:
                 body = json.loads(self.rfile.read(int(size)))
-                machine, cid, state = str(body["machine"]), str(body["id"]), str(body["state"])
+                machine = str(body["machine"])
+                if self.path == "/api/answer":
+                    task, seen, answers = str(body["task"]), str(body["id"]), [dict(a) for a in body["answers"]]
+                else:
+                    cid, state = str(body["id"]), str(body["state"])
             except (ValueError, KeyError, TypeError):
-                return self.reply(400, {"error": "send machine, id and state as JSON"})
-            if not board.known(machine) or not store.SAFE.match(cid) or state not in store.MARKS:
-                return self.reply(400, {"error": "unknown machine, bad complaint id, or bad state"})
+                return self.reply(400, {"error": "a field is missing, or the body is not JSON"})
+            if not board.known(machine):
+                return self.reply(400, {"error": "unknown machine"})
+            if self.path == "/api/answer":
+                if not store.SAFE.match(task):
+                    return self.reply(400, {"error": "bad task name"})
+                return self.answer(lambda: board.reply(machine, task, seen, answers))
+            if not store.SAFE.match(cid) or state not in store.MARKS:
+                return self.reply(400, {"error": "bad complaint id or bad state"})
             return self.answer(lambda: board.mark(machine, cid, state))
 
     return Handler

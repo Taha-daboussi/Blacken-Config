@@ -81,6 +81,18 @@ th { color: var(--dim); font-size: 13px; }
 .tabs button { padding: 3px 10px; }
 .tabs button[aria-pressed=true] { background: var(--off); font-weight: 600; }
 pre { font: 13px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+#reply:not(:empty) { border: 1px solid var(--wait); border-radius: 8px; padding: 14px 16px; margin: 16px 20px 0; }
+#reply input { accent-color: var(--work); }
+#reply h3 { margin: 0 0 8px; font-size: 15px; }
+#reply fieldset { border: 0; margin: 0 0 14px; padding: 0; min-width: 0; }
+#reply fieldset p { margin: 0 0 8px; }
+#reply legend, #reply .said { padding: 0; margin-bottom: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#reply .said { max-height: 45vh; overflow: auto; }
+#reply label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 6px; cursor: pointer; }
+#reply label:has(:checked) { border-color: var(--work); }
+#reply label > :nth-child(n+3) { grid-column: 2; }
+#reply label pre { overflow-x: auto; white-space: pre; }
+#reply textarea { width: 100%; box-sizing: border-box; min-height: 64px; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; resize: vertical; }
 @media (max-width: 760px) {
   header, main { padding-left: 14px; padding-right: 14px; }
   .row { grid-template-columns: minmax(0, 1fr) auto; }
@@ -122,10 +134,6 @@ const GROUPS = [
   ['waiting', 'Waits for you'],
   ['working', 'Working'],
   ['idle', 'Stopped, pane still open'],
-]
-const FOLDED = [
-  ['gone', 'Not finished, pane closed'],
-  ['done', 'Done'],
 ]
 const STATE_TEXT = { open: 'Open', tonight: 'Fix tonight', started: 'Fix started', failed: 'Night start failed', closed: 'Closed' }
 let state = null, view = location.hash === '#complaints' ? 'complaints' : 'tasks', shown = '', problem = '', opened = null
@@ -179,7 +187,8 @@ function taskRow(t) {
     el('span', {},
       el('span', { class: 'name' }, t.title), el('br'),
       el('span', { class: 'sub' }, [t.repo, t.where, t.lane && `${t.lane} lane`].filter(Boolean).join(' · ')),
-      t.status === 'waiting' && t.wait_msg ? [el('br'), el('span', { class: 'need' }, t.wait_msg)] : null),
+      t.status === 'waiting' && t.wait_msg ? [el('br'), el('span', { class: 'need' }, t.wait_msg)] : null,
+      t.status === 'waiting' && t.pane ? [el('br'), el('span', { class: 'sub' }, 'Open it to answer')] : null),
     el('span', {}, bar, el('span', { class: 'sub' }, `${t.n}/10 ${t.label}`)),
     el('span', { class: 'sub' }, label(t.machine)),
     el('span', { class: 'right sub' }, ago(t.since)))
@@ -214,7 +223,7 @@ function tasksView() {
         el('span', {}, el('span', { class: 'name' }, q.title), el('br'), el('span', { class: 'sub' }, q.repo)),
         el('span', { class: q.failed ? 'bad' : 'sub' }, q.failed ? 'The start failed' : 'Starts when a pane is free'),
         el('span', { class: 'sub' }, label(q.machine)), el('span'))))) : null,
-    FOLDED.map(([s, title]) => fold(s, title, by(s), rows)),
+    fold('gone', 'Not finished, pane closed', by('gone'), rows),
     off.length ? el('p', { class: 'empty' }, `No dispatch on: ${off.join(', ')}.`) : null,
   ]
 }
@@ -262,14 +271,79 @@ function complaintsView() {
   }).concat(fold('closed', 'Closed', all.filter(c => c.state === 'closed'), list => el('div', {}, list.map(complaintCard))))
 }
 
+async function call(path, body) {
+  const r = await fetch(path, body && { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dispatch-Board': '1' }, body: JSON.stringify(body) })
+  const out = await r.json()
+  if (!r.ok) throw new Error(out.error)
+  return out
+}
+
+function questionField(q, i) {
+  const kind = q.multi ? 'checkbox' : 'radio'
+  const choice = (value, ...kids) => el('label', {}, el('input', { type: kind, name: `q${i}`, value }), ...kids)
+  const own = el('textarea', { 'aria-label': 'Your own answer' })
+  const write = !q.own ? null : choice('own', el('span', {}, 'Write your own answer'), own)
+  own.addEventListener('input', () => { write.querySelector('input').checked = true })
+  const box = el('fieldset', {}, el('legend', {}, q.question),
+    q.multi && el('p', { class: 'sub' }, 'You can pick more than one.'),
+    q.options.map((o, n) => choice(n, el('b', {}, o.label), o.description && el('span', { class: 'sub' }, o.description), o.preview && el('pre', {}, o.preview))), write,
+    !q.own && el('p', { class: 'sub' }, 'To write your own answer to this one, open the pane.'))
+  const read = () => {
+    const on = [...box.querySelectorAll('input:checked')].map(x => x.value)
+    if (!on.length || (on[0] === 'own' && !own.value.trim())) return null
+    return on[0] === 'own' ? { text: own.value } : { pick: on.map(Number) }
+  }
+  return { box, read }
+}
+
+async function reply(t, box, mine) {
+  const show = (...kids) => { if (opened === mine) box.replaceChildren(...kids.flat().filter(Boolean)) }
+  const again = text => el('button', { type: 'button', onclick: () => reply(t, box, mine) }, text)
+  show(el('p', { class: 'empty' }, 'Reading the question…'))
+  try {
+    const ask = await call(`/api/ask?${new URLSearchParams({ machine: t.machine, task: t.id })}`)
+    if (ask.mode === 'busy') return show(el('p', { class: 'empty' }, 'The agent works now. It does not ask a question.'), again('Read again'))
+    if (ask.mode === 'pane') {
+      return show(el('h3', {}, 'Answer this one in the pane'), el('p', {}, `${ask.why} Pane: ${t.where || t.terminal}`), ask.screen && el('pre', {}, ask.screen), again('Read again'))
+    }
+    const text = el('textarea', { 'aria-label': 'Your answer' })
+    const fields = ask.mode === 'menu' ? ask.questions.map(questionField)
+      : [{ box: el('div', {}, el('div', { class: 'said' }, ask.said), text), read: () => text.value.trim() ? { text: text.value } : null }]
+    const note = el('p', { class: 'bad', role: 'alert' }), send = el('button', { class: 'go' }, 'Send the answer')
+    show(el('h3', {}, 'The agent waits for your answer'), el('form', { onsubmit: async e => {
+      e.preventDefault()
+      const answers = fields.map(f => f.read())
+      if (answers.includes(null)) { note.textContent = 'Answer each question first.'; return }
+      send.disabled = true
+      note.textContent = ''
+      send.textContent = 'Sending…'
+      try {
+        const out = await call('/api/answer', { machine: t.machine, task: t.id, id: ask.id, answers })
+        show(el('h3', {}, 'The agent has your answer'), el('p', { class: 'said' }, out.got), again('Look for the next question'))
+        load()
+      } catch (e) {
+        note.textContent = `Not confirmed: ${e.message}`
+        send.disabled = false
+        send.textContent = 'Send the answer'
+      }
+    } }, fields.map(f => f.box), note, el('div', { class: 'acts' }, send, el('span', { class: 'sub' }, `To: ${t.title}`))))
+  } catch (e) {
+    show(el('p', { class: 'bad' }, `Could not read the question: ${e.message}`), again('Read again'))
+  }
+}
+
 async function openTask(t) {
-  const d = $('#detail'), body = el('div', { class: 'body' }, el('p', { class: 'empty' }, 'Reading the notes…'))
+  const d = $('#detail'), ask = el('div', { id: 'reply' }), body = el('div', { class: 'body' }, el('p', { class: 'empty' }, 'Reading the notes…'))
   const mine = opened = {}
   d.replaceChildren(el('div', { class: 'top' },
     el('div', {}, el('h2', { id: 'dtitle' }, t.title),
       el('span', { class: 'sub' }, [t.repo, label(t.machine), t.branch, t.version && `dispatch ${t.version}`, t.cost && `$${t.cost}`].filter(Boolean).join(' · '))),
     el('button', { onclick: () => d.close() }, 'Close')), body)
   d.showModal()
+  if (t.status === 'waiting' && t.pane) {
+    body.before(ask)
+    reply(t, ask, mine)
+  }
   if (!t.has_folder) return body.replaceChildren(el('p', { class: 'empty' }, 'This pane has no task folder, so it has no notes.'))
   try {
     const r = await fetch(`/api/task?${new URLSearchParams({ machine: t.machine, task: t.id })}`)

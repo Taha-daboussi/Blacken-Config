@@ -1,3 +1,4 @@
+import glob
 import json
 import os
 import re
@@ -10,11 +11,13 @@ HOME = os.path.expanduser("~")
 DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share"), "dispatch")
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"), "dispatch")
 CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "dispatch")
-SKILL = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude"), "skills", "dispatch")
+CLAUDE = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude")
+SKILL = os.path.join(CLAUDE, "skills", "dispatch")
 COMPLAINTS = os.path.join(DATA, "complaints")
 NOTES = ("handoff.md", "report.md", "task.md", "plan.md", "questions.md", "expected.md", "investigation.md",
          "challenge.md", "critic.md", "feedback.md", "pr-body.md")
 NOTE_LIMIT = 200_000
+TALK_LIMIT = 4_000_000
 PER_TASK = 2
 MARKS = ("open", "tonight", "closed")
 STATES = MARKS + ("started", "failed")
@@ -246,6 +249,42 @@ def mark(cid, state):
     return update(cid, state)
 
 
+def talk(pid):
+    if not re.fullmatch(r"\d{1,10}", pid):
+        raise StoreError("bad process id")
+    session = (read_json(os.path.join(CLAUDE, "sessions", f"{pid}.json")) or {}).get("sessionId")
+    paths = glob.glob(os.path.join(CLAUDE, "projects", "*", f"{session}.jsonl")) if session and SAFE.match(session) else []
+    if not paths:
+        raise StoreError("The conversation of this pane was not found.")
+    with open(max(paths, key=os.path.getmtime), "rb") as f:
+        f.seek(max(0, os.path.getsize(f.name) - TALK_LIMIT))
+        lines = f.read().decode("utf-8", "replace").splitlines()
+    question = said = None
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        who, content = entry.get("type"), (entry.get("message") or {}).get("content")
+        if who not in ("assistant", "user") or entry.get("isSidechain") or not isinstance(content, list):
+            continue
+        for block in content:
+            kind = block.get("type")
+            if kind == "text" and who == "assistant":
+                said = {"id": entry.get("uuid"), "text": block["text"]}
+            elif kind == "tool_use" and who == "assistant" and block.get("name") == "AskUserQuestion":
+                question = {"id": block["id"], "answer": None, "questions": [
+                    {"question": q["question"], "header": q.get("header") or "", "multi": bool(q.get("multiSelect")),
+                     "options": [{k: o.get(k) or "" for k in ("label", "description", "preview")} for o in q["options"]]}
+                    for q in block["input"]["questions"]]}
+            elif kind == "tool_result" and who == "user" and question and block.get("tool_use_id") == question["id"]:
+                result, body = entry.get("toolUseResult"), block.get("content")
+                given = result.get("answers") if isinstance(result, dict) else None
+                question["answer"] = (given and "\n".join(map(str, given.values()))
+                                      or (body if isinstance(body, str) else "\n".join(b.get("text", "") for b in body or [])))
+    return {"question": question, "said": said}
+
+
 def main(argv):
     if argv[:1] == ["snapshot"] and len(argv) == 1:
         return snapshot()
@@ -253,7 +292,9 @@ def main(argv):
         return detail(argv[1])
     if argv[:1] == ["mark"] and len(argv) == 3:
         return mark(argv[1], argv[2])
-    raise StoreError("usage: store.py snapshot | detail <task> | mark <complaint> <state>")
+    if argv[:1] == ["talk"] and len(argv) == 2:
+        return talk(argv[1])
+    raise StoreError("usage: store.py snapshot | detail <task> | mark <complaint> <state> | talk <pid>")
 
 
 if __name__ == "__main__":

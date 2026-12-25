@@ -13,6 +13,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 BIN = os.path.join(HERE, "..", "bin")
 sys.path.insert(0, HERE)
+import panes
 import server
 import store
 
@@ -65,6 +66,7 @@ class Tasks(Base):
         self.assertEqual(server.status_of(t, {"status": "working"}, False), "working")
         self.assertEqual(server.status_of(ask, {"status": "done"}, False), "waiting")
         self.assertEqual(server.status_of(t, {"status": "done"}, False), "idle")
+        self.assertEqual(server.status_of(t, {"status": "blocked"}, False), "waiting")
         self.assertEqual(server.status_of(ask, None, False), "gone")
         self.assertEqual(server.status_of(ask, None, True), "waiting")
         self.assertEqual(server.status_of({"label": "closed", "n": 10, "waiting": False}, None, False), "done")
@@ -149,6 +151,132 @@ class Cache(unittest.TestCase):
         self.assertEqual((got, len(reads)), ([["x"]] * 3, 1))
 
 
+def ask_block(cid, *questions):
+    return {"type": "tool_use", "name": "AskUserQuestion", "id": cid, "input": {"questions": list(questions)}}
+
+
+def one(question, header, options, multi=False, preview=""):
+    return {"question": question, "header": header, "multiSelect": multi, "options": [{"label": o, "description": "", "preview": preview} for o in options]}
+
+
+class Talk(Base):
+    def talk(self, *entries):
+        self.write("claude/sessions/42.json", json.dumps({"sessionId": "s-1"}))
+        self.write("claude/projects/-x/s-1.jsonl", "".join(json.dumps(e) + "\n" for e in entries))
+        return store.talk("42")
+
+    def test_question_is_open_until_its_result(self):
+        ask = {"type": "assistant", "message": {"content": [ask_block("q1", one("Size?", "Size", ["S", "L"]))]}}
+        found = self.talk({"type": "assistant", "uuid": "u1", "message": {"content": [{"type": "text", "text": "Hello"}]}}, ask)
+        self.assertEqual((found["question"]["id"], found["question"]["answer"], found["said"]), ("q1", None, {"id": "u1", "text": "Hello"}))
+        result = {"type": "user", "toolUseResult": {"answers": {"Size?": "L"}}, "message": {"content": [{"type": "tool_result", "tool_use_id": "q1", "content": "x"}]}}
+        copy = {"type": "api-request-blob", "message": ask["message"]}
+        self.assertEqual(self.talk(ask, result, copy)["question"]["answer"], "L")
+
+    def test_unknown_process(self):
+        for pid in ("7", "../42"):
+            with self.assertRaises(store.StoreError):
+                store.talk(pid)
+
+
+class FakePane:
+    def __init__(self, *questions, kind="question", state="blocked", began=False):
+        self.questions, self.kind, self.state = questions, kind, state
+        self.at, self.cursor, self.on, self.got, self.sent = 0, 1, set(), {}, []
+        self.began = began
+
+    def talk(self, pid):
+        answer = "\n".join(self.got.values()) if self.state != "blocked" else None
+        qs = [{"question": q["question"], "header": q["header"], "multi": q["multiSelect"], "options": q["options"]} for q in self.questions]
+        return {"question": {"id": "q1", "answer": answer, "questions": qs}, "said": {"id": "u1", "text": "Which one?"}}
+
+    def view(self):
+        if self.at == len(self.questions):
+            return "❯ 1. Submit answers\n  2. Cancel"
+        q = self.questions[self.at]
+        box = lambda i: ("[✔] " if i in self.on else "[ ] ") if q["multiSelect"] else ""
+        rows = [f"{'❯' if self.cursor == i else ' '} {i}. {box(i)}{o}" for i, o in enumerate([o["label"] for o in q["options"]] + ["Type something."], 1)]
+        return "\n".join([f" {'☒' if self.began else '☐'} {q['header']}", *rows])
+
+    def next(self, value):
+        self.got[self.questions[self.at]["question"]] = value
+        self.at, self.cursor, self.on = self.at + 1, 1, set()
+        if len(self.questions) == 1 and not self.questions[0]["multiSelect"]:
+            self.state = "done"
+
+    def hc(self, *args):
+        self.sent.append(args)
+        if args[0] == "get":
+            return json.dumps({"state": "live", "foreground": {"pid": 42}, "status": {"state": self.state, "kind": self.kind, "msg": "trust this folder"}})
+        if args[0] == "read":
+            return json.dumps({"text": self.view()})
+        if args[0] == "send" and self.state == "blocked":
+            self.next(args[-1])
+        elif args[0] == "keys" and self.state == "blocked":
+            self.key(args[2])
+        return "{}"
+
+    def key(self, key):
+        if self.at == len(self.questions):
+            self.state = "done" if key == "enter" else self.state
+            return
+        q = self.questions[self.at]
+        labels = [o["label"] for o in q["options"]]
+        if key.isdigit():
+            self.cursor = int(key)
+            if q["multiSelect"]:
+                self.on ^= {int(key)}
+            elif int(key) <= len(labels) and not q["options"][0]["preview"]:
+                self.next(labels[int(key) - 1])
+        elif key == "right":
+            self.next(", ".join(labels[i - 1] for i in sorted(self.on)))
+        elif key == "enter":
+            self.next(labels[self.cursor - 1])
+
+
+class Answers(unittest.TestCase):
+    def setUp(self):
+        old = panes.hc, panes.STEP, panes.CONFIRM
+        self.addCleanup(lambda: (setattr(panes, "hc", old[0]), setattr(panes, "STEP", old[1]), setattr(panes, "CONFIRM", old[2])))
+        panes.STEP = panes.CONFIRM = 0.1
+
+    def answer(self, pane, answers, seen="q1"):
+        panes.hc = pane.hc
+        return panes.answer("t1", pane.talk, seen, answers)["got"]
+
+    def typed(self, pane):
+        return [c for c in pane.sent if c[0] in ("keys", "send")]
+
+    def test_each_kind_of_question(self):
+        size, extras = one("Size?", "Size", ["S", "L"]), one("Extras?", "Extras", ["Milk", "Sugar", "Ice"], multi=True)
+        self.assertEqual(self.answer(FakePane(size), [{"pick": [1]}]), "L")
+        self.assertEqual(self.answer(FakePane(size), [{"text": " --force\nM "}]), "--force\nM")
+        self.assertEqual(self.answer(FakePane(size, extras), [{"text": "M"}, {"pick": [2, 0]}]), "M\nMilk, Ice")
+        self.assertEqual(self.answer(FakePane(one("Look?", "Look", ["Wide", "Slim"], preview="###")), [{"pick": [1]}]), "Slim")
+
+    def test_a_pane_without_a_menu_gets_the_text(self):
+        pane = FakePane(one("Size?", "Size", ["S"]), state="done")
+        self.assertEqual(self.answer(pane, [{"text": "Yes"}], "u1"), "Yes")
+        self.assertEqual(self.typed(pane), [("send", "t1", "--", "Yes")])
+
+    def test_nothing_is_typed_when_the_answer_does_not_fit(self):
+        size, extras = one("Size?", "Size", ["S", "L"]), one("Extras?", "Extras", ["Milk"], multi=True)
+        for pane, answers, seen in (
+                (FakePane(size), [{"pick": [0]}], "old"), (FakePane(size), [{"pick": [2]}], "q1"), (FakePane(size), [{"pick": [0, 1]}], "q1"),
+                (FakePane(size), [{"pick": [True]}], "q1"), (FakePane(size), [], "q1"), (FakePane(size), [{"text": "a\x1b[201~"}], "q1"),
+                (FakePane(size), [{"text": " "}], "q1"), (FakePane(extras), [{"text": "Tea"}], "q1"),
+                (FakePane(size, kind="permission"), [{"pick": [0]}], "q1"), (FakePane(size, state="working"), [{"pick": [0]}], "q1")):
+            with self.subTest(answers=answers, seen=seen, state=pane.state, kind=pane.kind), self.assertRaises(store.StoreError):
+                self.answer(pane, answers, seen)
+            self.assertEqual(self.typed(pane), [])
+
+    def test_a_half_answered_pane_is_left_alone(self):
+        pane = FakePane(one("Size?", "Size", ["S", "L"]), began=True)
+        with self.assertRaises(store.StoreError):
+            self.answer(pane, [{"pick": [1]}])
+        self.assertEqual(self.typed(pane), [("keys", "t1", "ctrl+end")])
+
+
 class Web(Base):
     def setUp(self):
         super().setUp()
@@ -188,6 +316,14 @@ class Web(Base):
                      {"machine": "here", "id": "shop-a-1", "state": "started"}):
             self.assertEqual(self.call("POST", "/api/complaint", body, X_Dispatch_Board="1")[0], 400)
         self.assertEqual(self.call("GET", "/api/task?machine=here&task=..%2Fx")[0], 400)
+        self.assertEqual(self.call("GET", "/api/ask?machine=here&task=..%2Fx")[0], 400)
+
+    def test_an_answer_goes_only_to_a_task_that_waits(self):
+        body = {"machine": "here", "task": "shop-a", "id": "q1", "answers": [{"pick": [0]}]}
+        self.assertEqual(self.call("POST", "/api/answer", body)[0], 403)
+        self.assertEqual(self.call("POST", "/api/answer", {**body, "answers": 3}, X_Dispatch_Board="1")[0], 400)
+        for task in ("shop-a", "shop-none"):
+            self.assertEqual(self.call("POST", "/api/answer", {**body, "task": task}, X_Dispatch_Board="1")[0], 502)
 
 
 if __name__ == "__main__":
