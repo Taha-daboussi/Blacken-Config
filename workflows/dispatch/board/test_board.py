@@ -159,6 +159,61 @@ def one(question, header, options, multi=False, preview=""):
     return {"question": question, "header": header, "multiSelect": multi, "options": [{"label": o, "description": "", "preview": preview} for o in options]}
 
 
+class AfterAnAnswer(unittest.TestCase):
+    def setUp(self):
+        old = panes.ask, panes.answer
+        self.addCleanup(lambda: (setattr(panes, "ask", old[0]), setattr(panes, "answer", old[1])))
+        self.board, self.reads = server.Board(), []
+        self.board.state = self.read("waiting")
+        self.board.collect = lambda: self.reads.pop(0)()
+
+    def read(self, status):
+        task = {"id": "t", "status": status, "waiting": status == "waiting", "wait_msg": "Size?", "pane": True, "terminal": "t1"}
+        return {"machines": [{"name": "here", "error": None, "data": {"tasks": [task], "complaints": []}}], "at": time.time(), "errors": []}
+
+    def status(self):
+        return self.board.state["machines"][0]["data"]["tasks"][0]["status"]
+
+    def test_the_task_leaves_the_list_at_once(self):
+        panes.answer = lambda *a: {"got": "S"}
+        self.assertEqual(self.board.reply("here", "t", "q1", [{"pick": [0]}]), {"got": "S"})
+        self.assertEqual(self.status(), "working")
+        self.assertTrue(self.board.old())
+
+    def test_an_answer_that_arrived_is_no_error_when_the_machine_goes_away(self):
+        def answer(*a):
+            self.board.state["machines"][0]["data"] = None
+            return {"got": "S"}
+        panes.answer = answer
+        self.assertEqual(self.board.reply("here", "t", "q1", [{"pick": [0]}]), {"got": "S"})
+
+    def test_a_read_from_before_the_answer_is_dropped(self):
+        def early():
+            self.board.works("here", "t")
+            return self.read("waiting")
+        self.reads = [early, lambda: self.read("working")]
+        self.board.stale = True
+        self.board.refresh()
+        self.assertEqual((self.status(), self.reads), ("working", []))
+
+    def test_a_task_that_works_again_is_no_error(self):
+        panes.ask = lambda *a: {"mode": "busy"}
+        self.assertEqual(self.board.ask("here", "t"), {"mode": "busy"})
+        self.assertEqual(self.status(), "working")
+        self.reads = [lambda: self.read("working")] * 2
+        self.assertEqual(self.board.ask("here", "t"), {"mode": "busy"})
+        with self.assertRaises(store.StoreError):
+            self.board.reply("here", "t", "q1", [{"pick": [0]}])
+
+    def test_a_failed_answer_keeps_the_task_on_the_list(self):
+        def fail(*a):
+            raise store.StoreError("no")
+        panes.answer = fail
+        with self.assertRaises(store.StoreError):
+            self.board.reply("here", "t", "q1", [{"pick": [0]}])
+        self.assertEqual(self.status(), "waiting")
+
+
 class Talk(Base):
     def talk(self, *entries):
         self.write("claude/sessions/42.json", json.dumps({"sessionId": "s-1"}))

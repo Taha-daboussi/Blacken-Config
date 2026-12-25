@@ -303,7 +303,10 @@ async function reply(t, box, mine) {
   show(el('p', { class: 'empty' }, 'Reading the question…'))
   try {
     const ask = await call(`/api/ask?${new URLSearchParams({ machine: t.machine, task: t.id })}`)
-    if (ask.mode === 'busy') return show(el('p', { class: 'empty' }, 'The agent works now. It does not ask a question.'), again('Read again'))
+    if (ask.mode === 'busy') {
+      load()
+      return show(el('p', { class: 'empty' }, 'This task does not wait for you now.'), again('Read again'))
+    }
     if (ask.mode === 'pane') {
       return show(el('h3', {}, 'Answer this one in the pane'), el('p', {}, `${ask.why} Pane: ${t.where || t.terminal}`), ask.screen && el('pre', {}, ask.screen), again('Read again'))
     }

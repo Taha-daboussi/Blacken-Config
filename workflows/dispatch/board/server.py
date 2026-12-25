@@ -117,11 +117,12 @@ class Board:
         if not self.reading.acquire(blocking=not self.state["at"]):
             return
         try:
-            if self.old():
+            while self.old():
                 self.stale = False
                 state = self.collect()
                 with self.lock:
-                    self.state = state
+                    if not self.stale:
+                        self.state = state
         finally:
             self.reading.release()
 
@@ -145,23 +146,46 @@ class Board:
                     m["data"]["complaints"] = [record if c["id"] == cid else c for c in m["data"]["complaints"]]
         return record
 
-    def pane(self, machine, name):
-        for m in self.get()["machines"]:
+    def task(self, state, machine, name):
+        for m in state["machines"]:
             for t in m["data"]["tasks"] if m["name"] == machine and m["data"] else []:
                 if t["id"] == name:
-                    if t["status"] != "waiting" or not t["pane"]:
-                        raise store.StoreError("This task does not wait for you in a pane that the board can reach.")
-                    return t["terminal"] if machine == LOCAL else f"{machine}/{t['terminal']}"
-        raise store.StoreError("This task is not on the board.")
+                    return t
+        return None
+
+    def pane(self, machine, name):
+        t = self.task(self.get(), machine, name)
+        if not t or t["status"] != "waiting" or not t["pane"]:
+            return None
+        return t["terminal"] if machine == LOCAL else f"{machine}/{t['terminal']}"
+
+    def works(self, machine, name):
+        with self.lock:
+            self.stale = True
+            t = self.task(self.state, machine, name)
+            if t:
+                t.update(status="working", waiting=False, wait_msg="")
 
     def ask(self, machine, name):
-        return panes.ask(self.pane(machine, name), lambda pid: run_store(machine, "talk", pid))
+        address = self.pane(machine, name)
+        if not address:
+            self.stale = True
+            return {"mode": "busy"}
+        found = panes.ask(address, lambda pid: run_store(machine, "talk", pid))
+        if found["mode"] == "busy":
+            self.works(machine, name)
+        return found
 
     def reply(self, machine, name, seen, answers):
         if not self.typing.acquire(blocking=False):
             raise store.StoreError("The board sends another answer now. Try again in a few seconds.")
         try:
-            return panes.answer(self.pane(machine, name), lambda pid: run_store(machine, "talk", pid), seen, answers)
+            address = self.pane(machine, name)
+            if not address:
+                raise store.StoreError("This task does not wait for you now.")
+            out = panes.answer(address, lambda pid: run_store(machine, "talk", pid), seen, answers)
+            self.works(machine, name)
+            return out
         finally:
             self.stale = True
             self.typing.release()
