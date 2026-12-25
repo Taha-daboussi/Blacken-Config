@@ -95,7 +95,7 @@ Use the first kind that fits. Say in the miss file why a stronger kind does not 
 Do each job:
 
 - step `review`: start one `dispatch-reviewer` with the role of the case (or all finders when it has none), in the job `worktree`, on the job `range`.
-- step `expected`: start `dispatch-spec` on a fresh folder with a copy of `assets/task.md`; check that `expected.md` has the line.
+- step `expected`: start `dispatch-spec` on a fresh folder with a copy of `assets/task.md`; check that `expected.md` has the line. When it does not, start `dispatch-critic` with mode `expected` on the same folder (no evidence files in it): the step also counts as caught when `critic-expected.md` names the item.
 - step `plan`: start `dispatch-planner`, then the probes (`references/planning.md`, "Probes"; the job `worktree` is the probe worktree, so skip steps 1 and 4), then `dispatch-challenger`, then `dispatch-critic` on a fresh folder with a copy of `assets/task.md`; check that `plan.md`, `probes.md`, `challenge.md`, or `critic.md` names the item.
 - step `ui-judge`: run `dispatch-ui-diff` and one `dispatch-ui-judge` on the saved shot and text in `assets/`.
 - step `check`: the script runs it and prints `result` (`caught`, `false_alarm`). No sub-agent.

@@ -32,7 +32,7 @@ Only in a repo that uses the quick lane:
 |---|---|
 | 1 | Item 4 (investigate) does not run. Item 5 has nothing to read again. Item 6: send the start message and continue at once, with no `--wait`. |
 | 2 | Does not run. |
-| 3 | As written. |
+| 3 | Items 1, 2 and 4. Item 3 (the critic) does not run. |
 | 4 | Tell the builder "lane quick", and give it `test-env.md` too. Bug: the builder runs the repro again after the fix. With no `repro.md` in the task folder (step 1.4 did not run), it makes the repro first. UI change: the builder also saves a before shot and an after shot of each changed screen. For these browser runs, claim the UI env first, as item 1 of `references/e2e-ui.md` says, and give the builder the env and a `BU_NAME` (`<slug>-quick`). When the env is not a local run of the worktree, you put each branch on it, not the builder. |
 | 5 | Item 1 (`/simplify`) does not run. A rule of BLACKFILE.md for step 5 stays (for example `/refactor` on every task). |
 | 6 | Step 0, then finder A only, plus each finder of `quick finders` in "Lanes" of `build.md`. Run check, fix and re-review as written. No final check. |
