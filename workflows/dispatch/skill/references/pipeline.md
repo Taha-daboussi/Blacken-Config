@@ -44,7 +44,7 @@ You are the task pane of one dispatch task. You own the task from intake to done
 | 1, 2 | `dispatch-prober` | sonnet | `test-env.md` | `probes/`, `probe-run.md`, `intake-probe-run.md` |
 | 2 | `dispatch-critic` | opus | `build.md`, `test-env.md`, `design.md` (UI) | `critic.md` |
 | 3 | `dispatch-spec` | sonnet | `design.md` (UI), `test-env.md` | `expected.md` |
-| 4, fixes | `dispatch-builder` | sonnet; opus (pass `model: "opus"` and `effort: "medium"`) only for the cases of "Builder model" below | `build.md`, `design.md` (UI part), `test-env.md` (quick lane) | commits |
+| 4, fixes | `dispatch-builder` | sonnet; opus (pass `model: "opus"`) only for the cases of "Builder model" below | `build.md`, `design.md` (UI part), `test-env.md` (quick lane) | commits |
 | 6 | `dispatch-reviewer` | opus (finders, final check), sonnet (run check, re-review) | `review.md`, `build.md` | `review/*.md` |
 | 7 | `dispatch-e2e-backend` | sonnet | `test-env.md` | `e2e-backend.md`, `evidence/` |
 | 7 | `dispatch-e2e-ui` | sonnet | `test-env.md`, `design.md` | `shots/<side>/` |
@@ -55,11 +55,11 @@ You are the task pane of one dispatch task. You own the task from intake to done
 
 Pass `model` on the Agent call only to change the default: a build or a fix of "Builder model" below (`opus`), the run check and re-review calls (`sonnet`), a money-path re-review (`opus`), and each override of "Models" in BLACKFILE.md.
 
-**Effort** (the user's rule, 2026-12-25). Each Opus role runs on `medium`, and the Sonnet builder and Sonnet review calls run on `high`. The agent files set this for the default model of each role. When you pass `model`, pass `effort` too: `effort: "medium"` with `opus` on `dispatch-builder`, `effort: "high"` with `sonnet` on `dispatch-reviewer`.
+**Effort** (the user's rule, 2026-12-25). Each role runs on `medium`, with Opus and with Sonnet. The agent files set it, so do not pass `effort` on the Agent call.
 
 **UI part and logic part.** The UI part is what draws a screen: message text, buttons and keyboards, layout, copy, translations, styles, and the screen builders. The logic part is everything that changes state or data: money paths, DB, jobs, handlers that act, APIs. BLACKFILE.md "Models" can name the paths of each part. When a change is both, it belongs to the logic part.
 
-**Builder model** (the user's rule, 2026-11-30: the plan holds the hard thinking, so Sonnet builds). Each build and each fix round uses Sonnet, the default of `dispatch-builder`. Pass `model: "opus"` and `effort: "medium"` only for the logic part in these two cases:
+**Builder model** (the user's rule, 2026-11-30: the plan holds the hard thinking, so Sonnet builds). Each build and each fix round uses Sonnet, the default of `dispatch-builder`. Pass `model: "opus"` only for the logic part in these two cases:
 
 - Mode `bug` and the plan step did not run: the builder must find the root cause itself.
 - The change touches a money path (BLACKFILE.md "Money path"): a mistake costs real money.
