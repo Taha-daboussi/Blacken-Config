@@ -127,7 +127,7 @@ Held tasks are in `~/.local/share/dispatch/queue/<space>/`. A task that fails to
 
 The page changes two things: the state of a complaint, and the answer to a task that waits for you. It listens only on `127.0.0.1`. It sends `board/store.py` to the other machines through `hc exec`, so they need `python3` and no install.
 
-**Answers.** Open a task in "Waits for you". The page shows the full question of the agent with its options. Pick one or write your own text, and press *Send the answer*. The board types the answer in the pane with `hc`, on this computer or on another machine, and shows what the agent got. It types only when the pane still asks the same question. It does not answer a permission dialog, a menu that someone already started to fill in, or your own text for a question with previews or with more than one answer: for these, open the pane.
+**Answers.** Open a task in "Waits for you". The page shows the full question of the agent with its options. Pick one or write your own text, and press Enter or *Send the answer*. Shift+Enter starts a new line. The board types the answer in the pane with `hc`, on this computer or on another machine, and shows what the agent got. It types only when the pane still asks the same question. It does not answer a permission dialog, a menu that someone already started to fill in, or your own text for a question with previews or with more than one answer: for these, open the pane.
 
 **Complaints.** At step 10 an agent files max 2 complaints about what slowed it down (`dispatch-complain`). They stay on the machine of the task, in `~/.local/share/dispatch/complaints/`.
 

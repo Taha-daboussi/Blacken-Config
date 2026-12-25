@@ -135,6 +135,7 @@ const GROUPS = [
   ['working', 'Working'],
   ['idle', 'Stopped, pane still open'],
 ]
+const KEYS = 'Enter sends the answer. Shift+Enter starts a new line.'
 const STATE_TEXT = { open: 'Open', tonight: 'Fix tonight', started: 'Fix started', failed: 'Night start failed', closed: 'Closed' }
 let state = null, view = location.hash === '#complaints' ? 'complaints' : 'tasks', shown = '', problem = '', opened = null
 const folds = new Set()
@@ -281,7 +282,7 @@ async function call(path, body) {
 function questionField(q, i) {
   const kind = q.multi ? 'checkbox' : 'radio'
   const choice = (value, ...kids) => el('label', {}, el('input', { type: kind, name: `q${i}`, value }), ...kids)
-  const own = el('textarea', { 'aria-label': 'Your own answer' })
+  const own = el('textarea', { 'aria-label': 'Your own answer', placeholder: KEYS })
   const write = !q.own ? null : choice('own', el('span', {}, 'Write your own answer'), own)
   own.addEventListener('input', () => { write.querySelector('input').checked = true })
   const box = el('fieldset', {}, el('legend', {}, q.question),
@@ -306,11 +307,15 @@ async function reply(t, box, mine) {
     if (ask.mode === 'pane') {
       return show(el('h3', {}, 'Answer this one in the pane'), el('p', {}, `${ask.why} Pane: ${t.where || t.terminal}`), ask.screen && el('pre', {}, ask.screen), again('Read again'))
     }
-    const text = el('textarea', { 'aria-label': 'Your answer' })
+    const text = el('textarea', { 'aria-label': 'Your answer', placeholder: KEYS })
     const fields = ask.mode === 'menu' ? ask.questions.map(questionField)
       : [{ box: el('div', {}, el('div', { class: 'said' }, ask.said), text), read: () => text.value.trim() ? { text: text.value } : null }]
     const note = el('p', { class: 'bad', role: 'alert' }), send = el('button', { class: 'go' }, 'Send the answer')
-    show(el('h3', {}, 'The agent waits for your answer'), el('form', { onsubmit: async e => {
+    show(el('h3', {}, 'The agent waits for your answer'), el('form', { onkeydown: e => {
+      if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.target.type === 'submit') return
+      e.preventDefault()
+      send.click()
+    }, onsubmit: async e => {
       e.preventDefault()
       const answers = fields.map(f => f.read())
       if (answers.includes(null)) { note.textContent = 'Answer each question first.'; return }
@@ -411,7 +416,12 @@ async function load() {
 for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => { view = b.dataset.view; history.replaceState(null, '', `#${view}`); if (state) render() })
 for (const s of ['#machine', '#repo']) $(s).addEventListener('change', () => state && render())
 $('#find').addEventListener('input', () => state && render())
-$('#detail').addEventListener('close', () => { opened = null })
+const panel = $('#detail')
+const outside = e => e.target === panel && e.clientX < panel.getBoundingClientRect().left
+let pressedOutside = false
+panel.addEventListener('close', () => { if (!panel.open) opened = null })
+panel.addEventListener('pointerdown', e => { pressedOutside = outside(e) })
+panel.addEventListener('click', e => { if (pressedOutside && outside(e)) panel.close() })
 load()
 setInterval(() => document.hidden || load(), 10000)
 document.addEventListener('visibilitychange', () => document.hidden || load())
