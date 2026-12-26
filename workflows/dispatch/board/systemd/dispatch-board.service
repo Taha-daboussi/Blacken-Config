@@ -1,0 +1,13 @@
+[Unit]
+Description=Dispatch board
+After=network-online.target
+
+[Service]
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=%h/.config/dispatch-board.env
+ExecStart=%h/.local/bin/dispatch-board --name ${BOARD_NAME} --user ${BOARD_USER}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

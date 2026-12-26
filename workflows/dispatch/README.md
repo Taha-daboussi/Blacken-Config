@@ -127,13 +127,29 @@ Held tasks are in `~/.local/share/dispatch/queue/<space>/`. A task that fails to
 - the dispatch version and the project-files version of each machine, the sync errors, and the queue
 - the complaints of the agents
 
-The page changes two things: the state of a complaint, and the answer to a task that waits for you. It listens only on `127.0.0.1`. It sends `board/store.py` to the other machines through `hc exec`, so they need `python3` and no install.
+The page changes two things: the state of a complaint, and the answer to a task that waits for you. It listens only on `127.0.0.1` (see *From your phone* for another device). It sends `board/store.py` to the other machines through `hc exec`, so they need `python3` and no install.
 
 **Answers.** Open a task in "Waits for you". The page shows the full question of the agent with its options. Pick one or write your own text, and press Enter or *Send the answer*. Shift+Enter starts a new line. The board types the answer in the pane with `hc`, on this computer or on another machine, and shows what the agent got. It types only when the pane still asks the same question. A permission question shows the full command, the reason, and the same options as the pane. The board does not answer the "Trust this folder?" dialog, a menu that someone already started to fill in, or your own text for a question with previews or with more than one answer: for these, open the pane.
 
-**Main threads.** Each open pane in a tab named `Main` has a row at the top of the board, on this computer and on the other machines. Open it to read the last messages (at most 40) and to write to the agent. The chat fills the page, with all main threads in a list on the left (an orange dot: it waits for you; a gray dot: it works). A text that you did not send stays in its thread until you reload the page. Click *← Board* or press Esc to go back. When the agent works, Claude Code puts your message in its queue. When the agent asks a question, the question replaces the text box. The board finds the pane by its tab name. The server keeps the messages of all main threads in memory, so a click shows them at once. While a chat is open, it reads each machine again about every 2 seconds. With no chat open, it reads them each 10 seconds (page open) or 30 seconds (no page). The page also loads the notes of the live tasks before you click.
+**Main threads.** Each open pane in a tab named `Main` has a row at the top of the board, on this computer and on the other machines. Open it to read the last messages (at most 40) and to write to the agent. The chat fills the page, with all main threads in a list on the left (an orange dot: it waits for you; a gray dot: it works). A text that you did not send stays in its thread until you reload the page. Click *← Board* or press Esc to go back. When the agent works, Claude Code puts your message in its queue. When its turn is over and it only waits for helper agents, the chat says so. When the agent asks a question, the question replaces the text box. The board finds the pane by its tab name. The server keeps the messages of all main threads in memory, so a click shows them at once. While a chat is open, it reads each machine again about every 2 seconds. With no chat open, it reads them each 10 seconds (page open) or 30 seconds (no page). The page also loads the notes of the live tasks before you click.
 
 **Short versions.** Open a note, and the board shows its main points first. The full text is under *Full note*. `claude` on this computer writes the short versions in the background for the tasks that wait, work, or stopped with an open pane, also when no page is open. It looks for new and changed notes each 30 seconds. A note of another task gets its short version when you open the task (about 3 seconds each, no tools, `claude-sonnet-5-6`; `DISPATCH_SUMMARY_MODEL` changes the model). The board keeps it in `~/.local/state/dispatch/summaries/` and writes a new one only when the note changes. Notes under 500 characters show in full.
+
+**From your phone.** Run the board on a computer that is always on, and open it through [Tailscale](https://tailscale.com). The board can type into your agents, so never put it on the public internet: use `tailscale serve`, never `tailscale funnel`. With `--name` and `--user`, the board answers only that Tailscale login, and only on that name. On the computer that runs it:
+
+1. Install `hc`, and add each machine with `hc machine add`. For the SSH key, put `from="<Tailscale IP of the board>",restrict` in front of the line in `authorized_keys` of each machine.
+2. Write `~/.config/dispatch-board.env`:
+
+   ```sh
+   BOARD_NAME=board.example.ts.net
+   BOARD_USER=you@example.com
+   DISPATCH_SUMMARY_ON=laptop
+   ```
+
+   `DISPATCH_SUMMARY_ON` is the `hc` machine that runs `claude` for the short versions. Leave it out when `claude` is on the same computer.
+3. Link `workflows/dispatch/bin/dispatch-board` into `~/.local/bin`, copy `board/systemd/dispatch-board.service` to `~/.config/systemd/user/`, and run `systemctl --user enable --now dispatch-board` and `tailscale serve --bg 4180`.
+
+A program that already runs on that computer can fake the login, so do not share the computer with people you do not trust.
 
 **Complaints.** At step 10 an agent files max 2 complaints about what slowed it down (`dispatch-complain`). They stay on the machine of the task, in `~/.local/share/dispatch/complaints/`.
 

@@ -248,12 +248,21 @@ class Talk(Base):
                   user("u3", [{"type": "tool_result", "tool_use_id": "x", "content": "x"}]), user("u4", "hook", isMeta=True), user("u5", "sum", isCompactSummary=True),
                   user("u6", "<command-name>/clear</command-name>"), user("u7", "note", origin={"kind": "task-notification"}),
                   queued("q1", human), queued("q2", {"kind": "task-notification"}, "task-notification"), queued("q3", {"kind": "task-notification"}))
-        self.assertEqual([(m["id"], m["who"], m["text"]) for m in store.chat("42")],
+        self.assertEqual([(m["id"], m["who"], m["text"]) for m in store.chat("42")["messages"]],
                          [("u1", "you", "ship it"), ("u2", "you", "look"), ("a1", "agent", "Done"), ("q1", "you", "q1")])
+
+    def test_chat_tells_how_many_helper_agents_a_finished_turn_waits_for(self):
+        user = {"type": "user", "uuid": "u1", "message": {"content": "go"}}
+        end = {"type": "system", "subtype": "turn_duration"}
+        for entries, helpers in (([user, {**end, "pendingBackgroundAgentCount": 2}], 2), ([user, end], 0), ([user], 0),
+                                 ([user, {**end, "pendingBackgroundAgentCount": 2}, user], 0),
+                                 ([user, {**end, "pendingBackgroundAgentCount": 2}, {**user, "isSidechain": True}], 2)):
+            self.talk(*entries)
+            self.assertEqual(store.chat("42")["helpers"], helpers)
 
     def test_a_new_thread_has_no_messages(self):
         self.write("claude/sessions/43.json", json.dumps({"sessionId": "s-2"}))
-        self.assertEqual(store.chat("43"), [])
+        self.assertEqual(store.chat("43"), {"messages": [], "helpers": 0})
         with self.assertRaisesRegex(store.StoreError, "no messages yet"):
             store.talk("43")
 
@@ -604,6 +613,30 @@ class Web(Base):
         self.assertEqual(self.call("POST", "/api/complaint", body)[0], 403)
         self.assertEqual(self.call("POST", "/api/complaint", body, X_Dispatch_Board="1", Origin="https://evil.example")[0], 403)
         self.assertEqual(store.complaints()[0]["state"], "open")
+
+    def test_with_a_public_name_only_the_owner_gets_an_answer(self):
+        self.srv.RequestHandlerClass = server.handler(server.Board(), self.port, "board.example", "me@example")
+        self.assertEqual(self.call("GET", "/", Host="board.example", Tailscale_User_Login="me@example")[0], 200)
+        body = {"machine": "here", "task": "main-t1", "text": "hi"}
+        for headers in ({"Host": "board.example"}, {"Host": "board.example", "Tailscale_User_Login": "other@example"},
+                        {"Host": f"127.0.0.1:{self.port}", "Tailscale_User_Login": "me@example"}, {}):
+            for path in ("/", "/api/state", "/api/chats"):
+                self.assertEqual(self.call("GET", path, **headers)[0], 403)
+            self.assertEqual(self.call("POST", "/api/say", body, X_Dispatch_Board="1", **headers)[0], 403)
+        self.assertEqual(self.call("POST", "/api/say", body, X_Dispatch_Board="1", Host="board.example",
+                                   Tailscale_User_Login="me@example", Origin="https://evil.example")[0], 403)
+
+    def test_a_public_name_without_a_user_does_not_start(self):
+        for name, user in (("board.example", None), (None, "me@example"), ("board.example", "")):
+            with self.assertRaises(ValueError):
+                server.serve(0, name, user)
+
+    def test_a_summary_can_come_from_another_machine(self):
+        path = self.write("fake/hc", '#!/bin/sh\necho "$@"\n')
+        os.chmod(path, 0o755)
+        os.environ.update(PATH=f"{self.root}/fake:{self.env['PATH']}", DISPATCH_SUMMARY_ON="laptop")
+        importlib.reload(summary)
+        self.assertTrue(summary.run("text").startswith("exec -i --timeout 85 --on laptop claude -p --model"))
 
     def test_bad_input(self):
         for body in ({"machine": "--on", "id": "shop-a-1", "state": "open"}, {"machine": "here", "id": "../x", "state": "open"},
