@@ -1,0 +1,9 @@
+{
+  "name": "Dispatch board",
+  "short_name": "Dispatch",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#121615",
+  "theme_color": "#1a201e",
+  "icons": [{ "src": "/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }]
+}

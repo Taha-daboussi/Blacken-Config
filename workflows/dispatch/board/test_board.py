@@ -260,9 +260,22 @@ class Talk(Base):
             self.talk(*entries)
             self.assertEqual(store.chat("42")["helpers"], helpers)
 
+    def test_chat_tells_the_steps_after_the_last_message(self):
+        use = lambda name, **given: {"type": "tool_use", "id": name, "name": name, "input": given}
+        agent = lambda *content: {"type": "assistant", "uuid": "a", "message": {"content": list(content)}}
+        text = {"type": "text", "text": "Now I test it"}
+        self.talk(agent(use("Bash", command="old")), agent(text, use("Bash", command="make test", description="Run the tests")),
+                  agent(use("Edit", file_path="/x/y/cart.js")), agent(use("Read", file_path="C:\\x\\shop.py")), agent(use("mcp__docs__read_page", query="a\nb")), agent(use("Bash", command="curl -H token", description="x" * 500)))
+        got = store.chat("42")
+        self.assertEqual((got["steps"], got["count"]), (["Edit cart.js", "Read shop.py", "read page a b", "x" * store.STEP_LIMIT], 5))
+        self.talk(agent(use("Bash", command="curl -H token")), agent(use("WebFetch", url="https://x.example/?key=1")))
+        self.assertEqual(store.chat("42")["steps"], ["Run a command", "WebFetch"])
+        self.talk(agent(use("Bash", command="old")), agent(text))
+        self.assertEqual((store.chat("42")["steps"], store.chat("42")["count"]), ([], 0))
+
     def test_a_new_thread_has_no_messages(self):
         self.write("claude/sessions/43.json", json.dumps({"sessionId": "s-2"}))
-        self.assertEqual(store.chat("43"), {"messages": [], "helpers": 0})
+        self.assertEqual(store.chat("43"), {"messages": [], "helpers": 0, "steps": [], "count": 0})
         with self.assertRaisesRegex(store.StoreError, "no messages yet"):
             store.talk("43")
 
@@ -499,7 +512,7 @@ class Talks(unittest.TestCase):
     def setUp(self):
         old = server.run_store, panes.main_pane, server.CHAT_FRESH
         self.addCleanup(lambda: (setattr(server, "run_store", old[0]), setattr(panes, "main_pane", old[1]), setattr(server, "CHAT_FRESH", old[2])))
-        self.said, self.reads, self.broken, self.gate = {"1": "hi", "2": "yo"}, [], {}, threading.Event()
+        self.said, self.steps, self.reads, self.broken, self.gate = {"1": "hi", "2": "yo"}, {}, [], {}, threading.Event()
         self.gate.set()
         panes.main_pane = self.main_pane
         server.run_store = self.run_store
@@ -525,7 +538,7 @@ class Talks(unittest.TestCase):
             self.gate.wait(5)
         if machine in self.broken:
             raise store.StoreError(self.broken[machine])
-        return {p: {"messages": [{"id": p, "who": "you", "text": self.said[p]}]} for p in pids}
+        return {p: {"messages": [{"id": p, "who": "you", "text": self.said[p]}], "steps": self.steps.get(p, [])} for p in pids}
 
     def until(self, test):
         end = time.monotonic() + 5
@@ -554,10 +567,32 @@ class Talks(unittest.TestCase):
     def test_the_page_gets_the_chats_again_only_after_a_change(self):
         server.CHAT_FRESH = 0
         out = self.until(lambda o: len(o["chats"]) == 2)
-        self.assertNotIn("chats", self.board.talks(str(out["version"])))
+        self.assertNotIn("chats", self.board.talks(out["version"]))
         self.said["1"] = "new"
         self.until(lambda o: self.text(o, "here/main-t1") == ["new"])
-        self.assertIn("chats", self.board.talks(str(out["version"])))
+        self.assertEqual(list(self.board.talks(out["version"])["chats"]), ["here/main-t1"])
+
+    def test_a_new_step_does_not_send_the_messages_again(self):
+        server.CHAT_FRESH = 0
+        out = self.until(lambda o: len(o["chats"]) == 2)
+        self.steps["1"] = ["Run the tests"]
+        self.until(lambda o: o["chats"]["here/main-t1"]["steps"])
+        got = self.board.talks(out["version"])["chats"]
+        self.assertEqual((list(got), got["here/main-t1"]["steps"]), (["here/main-t1"], ["Run the tests"]))
+        self.assertNotIn("messages", got["here/main-t1"])
+
+    def test_a_page_that_follows_gets_a_change_at_once(self):
+        old = server.FOLLOW
+        self.addCleanup(setattr, server, "FOLLOW", old)
+        out = self.until(lambda o: len(o["chats"]) == 2)
+        self.finish()
+        threading.Timer(0.5, self.said.update, [{"1": "new"}]).start()
+        start = time.monotonic()
+        got = self.board.follow(out["version"], 0.1)
+        self.assertEqual(self.text(got, "here/main-t1"), ["new"])
+        self.assertLess(time.monotonic() - start, 3)
+        server.FOLLOW = 0.3
+        self.assertNotIn("chats", self.board.follow(got["version"], 0.1))
 
     def test_a_failed_read_shows_why_and_keeps_the_messages(self):
         server.CHAT_FRESH = 0
@@ -607,6 +642,17 @@ class Web(Base):
         self.assertEqual(store.complaints()[0]["state"], "tonight")
         self.assertIn('"tonight"', self.call("GET", "/api/state")[1])
 
+    def test_a_phone_can_add_the_board_to_its_home_screen(self):
+        app = json.loads(self.call("GET", "/manifest.json")[1])
+        self.assertEqual((app["display"], app["start_url"]), ("standalone", "/"))
+        c = http.client.HTTPConnection("127.0.0.1", self.port)
+        self.addCleanup(c.close)
+        c.request("GET", app["icons"][0]["src"])
+        r = c.getresponse()
+        self.assertTrue(r.read().startswith(b"\x89PNG"))
+        self.assertIn("image/png", r.getheader("Content-Type"))
+        self.assertEqual(self.call("GET", "/server.py")[0], 404)
+
     def test_other_sites_cannot_read_or_write(self):
         body = {"machine": "here", "id": "shop-a-1", "state": "tonight"}
         self.assertEqual(self.call("GET", "/api/state", Host="evil.example")[0], 403)
@@ -620,7 +666,7 @@ class Web(Base):
         body = {"machine": "here", "task": "main-t1", "text": "hi"}
         for headers in ({"Host": "board.example"}, {"Host": "board.example", "Tailscale_User_Login": "other@example"},
                         {"Host": f"127.0.0.1:{self.port}", "Tailscale_User_Login": "me@example"}, {}):
-            for path in ("/", "/api/state", "/api/chats"):
+            for path in ("/", "/api/state", "/api/chats", "/api/chats?seen=0&follow=chat"):
                 self.assertEqual(self.call("GET", path, **headers)[0], 403)
             self.assertEqual(self.call("POST", "/api/say", body, X_Dispatch_Board="1", **headers)[0], 403)
         self.assertEqual(self.call("POST", "/api/say", body, X_Dispatch_Board="1", Host="board.example",

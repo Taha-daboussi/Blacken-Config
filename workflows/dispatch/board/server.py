@@ -22,6 +22,8 @@ TIMEOUT = panes.TIMEOUT
 EVERY = 30
 QUIET = 20
 CHAT_FRESH = 1.5
+BOARD_FRESH = 4
+FOLLOW = 20
 LATE = 10
 RETRY = 600
 LIVE = ("waiting", "working", "idle")
@@ -100,7 +102,7 @@ class Board:
         self.typing = threading.Lock()
         self.stale = False
         self.files, self.built, self.failed = {}, {}, {}
-        self.chats, self.version, self.heard, self.hearing = {}, 0, {}, {}
+        self.chats, self.version, self.heard, self.hearing, self.marks = {}, 0, {}, {}, {}
 
     def old(self):
         return self.stale or time.time() - self.state["at"] > FRESH
@@ -249,19 +251,29 @@ class Board:
             raise store.StoreError("This main thread is closed.")
         return t, t["terminal"] if machine == LOCAL else f"{machine}/{t['terminal']}"
 
-    def talks(self, seen=None):
+    def talks(self, seen=None, fresh=None):
+        fresh = CHAT_FRESH if fresh is None else fresh
         mains = {m["name"]: m["data"].get("mains", []) for m in self.get()["machines"] if m["data"]}
         now = time.monotonic()
         with self.lock:
-            due = [m for m, found in mains.items() if found and m not in self.hearing and now - self.heard.get(m, -CHAT_FRESH) >= CHAT_FRESH]
+            due = [m for m, found in mains.items() if found and m not in self.hearing and now - self.heard.get(m, -fresh) >= fresh]
             self.hearing.update(dict.fromkeys(due, now))
         for machine in due:
             threading.Thread(target=self.hear, args=(machine, mains[machine]), daemon=True).start()
         with self.lock:
             out = {"version": self.version, "late": {m: int(now - at) for m, at in self.hearing.items() if now - at > LATE}}
-            if seen != str(self.version):
-                out["chats"] = {f"{m}/{t['id']}": self.chats[(m, t["id"])] for m, found in mains.items() for t in found if (m, t["id"]) in self.chats}
+            if seen != self.version:
+                out["chats"] = {"/".join(k): {n: v for n, v in chat.items() if n != "messages" or self.marks[k][1] > (seen or 0)}
+                                for k, chat in self.chats.items() if self.marks[k][0] > (seen or 0)}
         return out
+
+    def follow(self, seen, fresh):
+        end = time.monotonic() + FOLLOW
+        while True:
+            out = self.talks(seen, fresh)
+            if "chats" in out or out["late"] or time.monotonic() > end:
+                return out
+            time.sleep(0.2)
 
     def hear(self, machine, mains):
         try:
@@ -271,7 +283,12 @@ class Board:
                     t["status"] = fresh[(machine, t["id"])]["status"]
                 chats = {k: v for k, v in self.chats.items() if k[0] != machine} | fresh
                 if chats != self.chats:
-                    self.chats, self.version = chats, time.time_ns() // 1000
+                    at = max(self.version + 1, time.time_ns() // 1000)
+                    for k, chat in fresh.items():
+                        old = self.chats.get(k)
+                        if chat != old:
+                            self.marks[k] = (at, at if not old or chat["messages"] != old["messages"] else self.marks[k][1])
+                    self.chats, self.version = chats, at
         finally:
             with self.lock:
                 self.heard[machine] = time.monotonic()
@@ -297,7 +314,7 @@ class Board:
             f = found[t["id"]]
             got = read[f["pid"]] if "pid" in f else f
             old = self.chats.get((machine, t["id"]), {})
-            out[(machine, t["id"])] = {"status": f.get("status", t["status"]), "messages": got.get("messages", old.get("messages", [])), "helpers": got.get("helpers", 0), "error": got.get("error")}
+            out[(machine, t["id"])] = {"status": f.get("status", t["status"]), "messages": got.get("messages", old.get("messages", [])), "helpers": got.get("helpers", 0), "steps": got.get("steps", []), "count": got.get("count", 0), "error": got.get("error")}
         return out
 
     def say(self, machine, name, text):
@@ -335,6 +352,9 @@ class Board:
             self.typing.release()
 
 
+FILES = {"/": ("page.html", "text/html"), "/manifest.json": ("manifest.json", "application/manifest+json"), "/icon.png": ("icon.png", "image/png")}
+
+
 def handler(board, port, name=None, user=None):
     hosts = {name} if name else {f"127.0.0.1:{port}", f"localhost:{port}"}
 
@@ -351,7 +371,7 @@ def handler(board, port, name=None, user=None):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy",
                              "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
-                             "connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'")
+                             "connect-src 'self'; img-src 'self' data:; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'")
             self.end_headers()
             self.wfile.write(data)
 
@@ -369,13 +389,19 @@ def handler(board, port, name=None, user=None):
                 return self.reply(403, {"error": "wrong host or user"})
             url = urlparse(self.path)
             query = {k: v[0] for k, v in parse_qs(url.query).items()}
-            if url.path == "/":
-                with open(os.path.join(HERE, "page.html"), "rb") as f:
-                    return self.reply(200, f.read(), "text/html")
+            if url.path in FILES:
+                file, kind = FILES[url.path]
+                with open(os.path.join(HERE, file), "rb") as f:
+                    return self.reply(200, f.read(), kind)
             if url.path == "/api/state":
                 return self.answer(board.get)
             if url.path == "/api/chats":
-                return self.answer(lambda: board.talks(query.get("seen")))
+                if "seen" in query and not re.fullmatch(r"\d{1,20}", query["seen"]):
+                    return self.reply(400, {"error": "bad version"})
+                seen = int(query["seen"]) if "seen" in query else None
+                if "follow" in query:
+                    return self.answer(lambda: board.follow(seen, CHAT_FRESH if query["follow"] == "chat" else BOARD_FRESH))
+                return self.answer(lambda: board.talks(seen))
             if url.path in ("/api/task", "/api/ask"):
                 machine, task = query.get("machine", ""), query.get("task", "")
                 if not board.known(machine) or not store.SAFE.match(task):
