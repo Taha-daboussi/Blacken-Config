@@ -583,10 +583,11 @@ function openMain(t) {
     if (!chat || chat.error && !chat.messages.length) return
     messages = chat.messages
     draw(messages)
-    const end = page.scrollHeight - page.scrollTop - page.clientHeight < 80, works = chat.status === 'working'
-    if (works !== busy.classList.contains('busy')) {
-      busy.className = works ? 'busy' : ''
-      busy.textContent = works ? 'Working…' : ''
+    const end = page.scrollHeight - page.scrollTop - page.clientHeight < 80, helpers = chat.helpers
+    const doing = chat.status !== 'working' ? '' : helpers ? `Waits for ${helpers} helper agent${helpers > 1 ? 's' : ''}. You can write now.` : 'Working…'
+    if (doing !== busy.textContent) {
+      busy.className = doing && 'busy'
+      busy.textContent = doing
       if (end) page.scrollTop = page.scrollHeight
     }
     const blocked = chat.status === 'waiting'

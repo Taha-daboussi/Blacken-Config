@@ -343,11 +343,11 @@ def typed(entry, text):
 
 
 def chat(pid):
-    found = []
+    found, helpers = [], 0
     try:
         lines = tail(conversation(pid))
     except NoMessages:
-        return []
+        return {"messages": [], "helpers": 0}
     for line in lines:
         try:
             entry = json.loads(line)
@@ -356,6 +356,10 @@ def chat(pid):
         if entry.get("isSidechain"):
             continue
         kind, extra = entry.get("type"), entry.get("attachment") or {}
+        if kind in ("user", "assistant"):
+            helpers = 0
+        elif entry.get("subtype") == "turn_duration":
+            helpers = entry.get("pendingBackgroundAgentCount") or 0
         text = words((entry.get("message") or {}).get("content"))
         who = "agent" if kind == "assistant" and text else "you" if kind == "user" and typed(entry, text) else None
         if kind == "attachment" and extra.get("type") == "queued_command" and extra.get("commandMode") == "prompt":
@@ -363,14 +367,14 @@ def chat(pid):
             who = "you" if typed(extra, text) else None
         if who:
             found.append({"id": entry.get("uuid"), "who": who, "text": text, "at": entry.get("timestamp")})
-    return found[-CHAT_LIMIT:]
+    return {"messages": found[-CHAT_LIMIT:], "helpers": helpers}
 
 
 def chats(pids):
     out = {}
     for pid in pids:
         try:
-            out[pid] = {"messages": chat(pid)}
+            out[pid] = chat(pid)
         except (StoreError, OSError) as e:
             out[pid] = {"error": str(e)}
     return out

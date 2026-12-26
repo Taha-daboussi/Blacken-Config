@@ -297,7 +297,7 @@ class Board:
             f = found[t["id"]]
             got = read[f["pid"]] if "pid" in f else f
             old = self.chats.get((machine, t["id"]), {})
-            out[(machine, t["id"])] = {"status": f.get("status", t["status"]), "messages": got.get("messages", old.get("messages", [])), "error": got.get("error")}
+            out[(machine, t["id"])] = {"status": f.get("status", t["status"]), "messages": got.get("messages", old.get("messages", [])), "helpers": got.get("helpers", 0), "error": got.get("error")}
         return out
 
     def say(self, machine, name, text):

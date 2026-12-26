@@ -248,12 +248,21 @@ class Talk(Base):
                   user("u3", [{"type": "tool_result", "tool_use_id": "x", "content": "x"}]), user("u4", "hook", isMeta=True), user("u5", "sum", isCompactSummary=True),
                   user("u6", "<command-name>/clear</command-name>"), user("u7", "note", origin={"kind": "task-notification"}),
                   queued("q1", human), queued("q2", {"kind": "task-notification"}, "task-notification"), queued("q3", {"kind": "task-notification"}))
-        self.assertEqual([(m["id"], m["who"], m["text"]) for m in store.chat("42")],
+        self.assertEqual([(m["id"], m["who"], m["text"]) for m in store.chat("42")["messages"]],
                          [("u1", "you", "ship it"), ("u2", "you", "look"), ("a1", "agent", "Done"), ("q1", "you", "q1")])
+
+    def test_chat_tells_how_many_helper_agents_a_finished_turn_waits_for(self):
+        user = {"type": "user", "uuid": "u1", "message": {"content": "go"}}
+        end = {"type": "system", "subtype": "turn_duration"}
+        for entries, helpers in (([user, {**end, "pendingBackgroundAgentCount": 2}], 2), ([user, end], 0), ([user], 0),
+                                 ([user, {**end, "pendingBackgroundAgentCount": 2}, user], 0),
+                                 ([user, {**end, "pendingBackgroundAgentCount": 2}, {**user, "isSidechain": True}], 2)):
+            self.talk(*entries)
+            self.assertEqual(store.chat("42")["helpers"], helpers)
 
     def test_a_new_thread_has_no_messages(self):
         self.write("claude/sessions/43.json", json.dumps({"sessionId": "s-2"}))
-        self.assertEqual(store.chat("43"), [])
+        self.assertEqual(store.chat("43"), {"messages": [], "helpers": 0})
         with self.assertRaisesRegex(store.StoreError, "no messages yet"):
             store.talk("43")
 
