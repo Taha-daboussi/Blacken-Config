@@ -11,6 +11,8 @@ A Claude Code workflow for herdr (or tmux). One dispatcher session takes each ta
 
 The Claude status line shows the step of each pane (`⚙ dispatch 6/10 review`), and `⏳` with one ping (`claude-tg`, when installed) when the pane waits for you.
 
+At step 1, the pane also searches the old decisions in the business library. When a bug or feature task goes against a firm decision, the pane asks you before it plans or builds, in every lane. At step 10 it proposes your lasting choices from the task for the library.
+
 When a person finds a problem after a step said "done" (a review comment, a UI note, a bug in the manual test), a retro finds which step missed it and why, proposes the strongest fix for that class (a check that always runs, a pipeline change, or a project rule), and proves it on the old commit with an eval case.
 
 ## Lanes
