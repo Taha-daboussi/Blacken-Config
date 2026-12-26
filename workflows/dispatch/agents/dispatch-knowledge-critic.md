@@ -21,7 +21,7 @@ For each fact, give one result for each of the 6 checks:
 2. New: the library does not already say it. When it does, name the file.
 3. Conflict: it does not contradict the library. When it does, quote both sides.
 4. Fact or guess: the source states it, or it is a guess. A guess stays a guess.
-5. Lasting: it stays true after this task (a product rule, a team decision, a known issue, a user need), not a detail of this branch or a code fact that git already holds.
+5. Lasting: it stays true after this task (a product rule, a team decision, a known issue, a user need), not a detail of this branch or a code fact that git already holds. A choice of the user is not a code fact, also when the code shows it.
 6. Safe: no secret, token, private phone or email, end-customer data, or full wallet address.
 
 Verdict for each fact: `keep` (all 6 pass), `fix` (one check fails and a change makes it pass: give the changed text), or `drop` (give the reason). For `keep` and `fix`, name the library file where it belongs by the index, and the form there (a decision table row, a known-issue line, a `Guess:` line). Never invent a file path: use the index.
