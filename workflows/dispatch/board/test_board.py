@@ -607,6 +607,17 @@ class Web(Base):
         self.assertEqual(store.complaints()[0]["state"], "tonight")
         self.assertIn('"tonight"', self.call("GET", "/api/state")[1])
 
+    def test_a_phone_can_add_the_board_to_its_home_screen(self):
+        app = json.loads(self.call("GET", "/manifest.json")[1])
+        self.assertEqual((app["display"], app["start_url"]), ("standalone", "/"))
+        c = http.client.HTTPConnection("127.0.0.1", self.port)
+        self.addCleanup(c.close)
+        c.request("GET", app["icons"][0]["src"])
+        r = c.getresponse()
+        self.assertTrue(r.read().startswith(b"\x89PNG"))
+        self.assertIn("image/png", r.getheader("Content-Type"))
+        self.assertEqual(self.call("GET", "/server.py")[0], 404)
+
     def test_other_sites_cannot_read_or_write(self):
         body = {"machine": "here", "id": "shop-a-1", "state": "tonight"}
         self.assertEqual(self.call("GET", "/api/state", Host="evil.example")[0], 403)

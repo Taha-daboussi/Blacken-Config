@@ -149,6 +149,8 @@ The page changes two things: the state of a complaint, and the answer to a task 
    `DISPATCH_SUMMARY_ON` is the `hc` machine that runs `claude` for the short versions. Leave it out when `claude` is on the same computer.
 3. Link `workflows/dispatch/bin/dispatch-board` into `~/.local/bin`, copy `board/systemd/dispatch-board.service` to `~/.config/systemd/user/`, and run `systemctl --user enable --now dispatch-board` and `tailscale serve --bg 4180`.
 
+On the phone, open the page and pick *Add to Home Screen* in the browser menu: the board then opens like an app, without the browser bars. The Back gesture closes a chat or a task. An orange dot on the back arrow means that another main thread waits for you. *Filter* shows the machine, repo and search fields.
+
 A program that already runs on that computer can fake the login, so do not share the computer with people you do not trust.
 
 **Complaints.** At step 10 an agent files max 2 complaints about what slowed it down (`dispatch-complain`). They stay on the machine of the task, in `~/.local/share/dispatch/complaints/`.

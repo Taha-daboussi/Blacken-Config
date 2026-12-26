@@ -335,6 +335,9 @@ class Board:
             self.typing.release()
 
 
+FILES = {"/": ("page.html", "text/html"), "/manifest.json": ("manifest.json", "application/manifest+json"), "/icon.png": ("icon.png", "image/png")}
+
+
 def handler(board, port, name=None, user=None):
     hosts = {name} if name else {f"127.0.0.1:{port}", f"localhost:{port}"}
 
@@ -351,7 +354,7 @@ def handler(board, port, name=None, user=None):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy",
                              "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
-                             "connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'")
+                             "connect-src 'self'; img-src 'self' data:; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'")
             self.end_headers()
             self.wfile.write(data)
 
@@ -369,9 +372,10 @@ def handler(board, port, name=None, user=None):
                 return self.reply(403, {"error": "wrong host or user"})
             url = urlparse(self.path)
             query = {k: v[0] for k, v in parse_qs(url.query).items()}
-            if url.path == "/":
-                with open(os.path.join(HERE, "page.html"), "rb") as f:
-                    return self.reply(200, f.read(), "text/html")
+            if url.path in FILES:
+                file, kind = FILES[url.path]
+                with open(os.path.join(HERE, file), "rb") as f:
+                    return self.reply(200, f.read(), kind)
             if url.path == "/api/state":
                 return self.answer(board.get)
             if url.path == "/api/chats":

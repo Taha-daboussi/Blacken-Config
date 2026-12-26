@@ -2,7 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a201e" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
 <title>Dispatch board</title>
 <style>
 :root {
@@ -23,6 +28,7 @@
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, sans-serif; }
 button, select, input { font: inherit; color: inherit; }
 button { cursor: pointer; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; }
+button, summary, label { touch-action: manipulation; }
 button:hover { border-color: var(--dim); }
 button:disabled { opacity: .5; cursor: default; }
 :focus-visible { outline: 2px solid var(--work); outline-offset: 2px; }
@@ -33,6 +39,7 @@ header nav button { border-color: transparent; background: none; }
 header nav button[aria-current=page] { background: var(--off); font-weight: 600; }
 #fresh { margin-left: auto; color: var(--dim); font-size: 13px; }
 select, input[type=search] { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+#filter, .back { display: none; }
 main { max-width: 1240px; margin: 0 auto; padding: 20px 24px 60px; }
 #alerts p { margin: 0 0 8px; color: var(--bad); }
 .machines { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin-bottom: 26px; }
@@ -53,6 +60,7 @@ button.row:hover, .row[aria-expanded=true] { background: var(--bg); }
 .row > * { min-width: 0; }
 .name { font-weight: 600; overflow-wrap: anywhere; }
 .sub { color: var(--dim); font-size: 13px; overflow-wrap: anywhere; }
+.peek { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; color: var(--dim); font-size: 14px; overflow-wrap: anywhere; }
 .need { display: inline-block; color: var(--wait); background: var(--wait-bg); border-radius: 4px; padding: 1px 7px; margin-top: 3px; font-size: 14px; }
 .steps { display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px; margin-bottom: 3px; }
 .steps i { height: 7px; background: var(--off); border-radius: 1px; }
@@ -69,6 +77,7 @@ dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .go { background: var(--work); border-color: var(--work); color: light-dark(#fff, #0c1a16); font-weight: 600; }
 dialog { border: 0; border-left: 1px solid var(--line); background: var(--panel); color: var(--text); margin: 0 0 0 auto; height: 100dvh; max-height: none; width: min(820px, 100vw); max-width: none; padding: 0; }
+body:has(dialog[open]) { overflow: hidden; }
 dialog::backdrop { background: rgb(0 0 0 / .45); }
 .top { position: sticky; top: 0; background: var(--panel); border-bottom: 1px solid var(--line); padding: 14px 20px; display: flex; gap: 14px; align-items: flex-start; }
 .top div { flex: 1; min-width: 0; }
@@ -120,7 +129,7 @@ dialog.talk[open] { display: grid; grid-template-columns: 270px minmax(0, 1fr); 
 .dot { flex: none; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; }
 .dot.waiting { background: var(--wait); }
 .dot.working { background: var(--dim); animation: beat 1.6s ease-in-out infinite; }
-.page { display: flex; flex-direction: column; height: 100dvh; overflow-y: auto; }
+.page { display: flex; flex-direction: column; height: 100dvh; overflow-y: auto; overscroll-behavior: contain; }
 .load { display: grid; gap: 12px; }
 .load i { height: 11px; border-radius: 4px; background: var(--said); }
 .load i:first-child { width: 40%; height: 46px; margin: 12px 0 28px auto; border-radius: 18px; }
@@ -161,6 +170,7 @@ dialog.talk[open] { display: grid; grid-template-columns: 270px minmax(0, 1fr); 
 #say > * { width: min(720px, 100%); margin: 0 auto; }
 #say > p { margin-bottom: 8px; }
 #say > p:empty { display: none; }
+#say > .down { position: absolute; top: -48px; left: 0; right: 0; width: 40px; height: 40px; padding: 0; border-radius: 50%; }
 .box { display: flex; align-items: flex-end; gap: 8px; padding: 8px 8px 8px 18px; border: 1px solid var(--line); border-radius: 22px; background: var(--bg); box-shadow: 0 2px 12px rgb(0 0 0 / .08); }
 .box:focus-within { border-color: var(--dim); }
 .box textarea { flex: 1; min-width: 0; height: 36px; max-height: 40vh; padding: 5px 0; border: 0; outline: 0; resize: none; background: none; color: inherit; font: inherit; line-height: 26px; }
@@ -168,15 +178,47 @@ dialog.talk[open] { display: grid; grid-template-columns: 270px minmax(0, 1fr); 
 .box button { flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; font-size: 19px; line-height: 1; }
 #reply textarea { width: 100%; box-sizing: border-box; min-height: 64px; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; resize: vertical; }
 @media (max-width: 760px) {
-  header, main { padding-left: 14px; padding-right: 14px; }
+  header { position: sticky; top: 0; z-index: 1; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) 14px 8px; }
+  main { padding: 14px 14px calc(40px + env(safe-area-inset-bottom)); }
+  h1, #fresh:not(.bad), body:not(.filters) :is(#machine, #repo, #find) { display: none; }
+  header nav { flex: 1; }
+  #filter { display: block; }
+  #filter[aria-expanded=true], #filter.on { background: var(--off); font-weight: 600; }
+  #machine, #repo { flex: 1 1 40%; min-width: 0; }
+  #find { width: 100%; }
+  button, select, input[type=search], .tabs button { min-height: 44px; }
+  select, input[type=search], #reply textarea, .talk #reply textarea { font-size: 16px; }
+  #view { display: flex; flex-direction: column; }
+  .machines:not(:has(.bad)) { order: 1; margin: 0; }
+  summary { padding: 10px 0; }
+  dialog { top: var(--top, 0px); bottom: auto; height: var(--tall, 100dvh); overscroll-behavior: contain; }
+  .top { z-index: 1; padding: calc(8px + env(safe-area-inset-top)) 14px 8px; }
+  .body { display: flex; flex-direction: column; padding: 14px 14px calc(40px + env(safe-area-inset-bottom)); }
+  .body > .sub, .body > table { order: 1; }
+  .tabs { flex-wrap: nowrap; overflow-x: auto; margin: 0 -14px 10px; padding: 0 14px; }
+  .tabs button { flex: none; }
+  #reply:not(:empty) { margin: 14px 14px 0; }
+  #reply label { padding: 12px 10px; }
+  #reply .acts .go { width: 100%; }
   .row { grid-template-columns: minmax(0, 1fr) auto; }
   .row > :first-child { grid-column: 1 / -1; }
   .row > :nth-child(3) { display: none; }
-  dialog.talk[open] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .side { display: flex; align-items: center; gap: 6px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); }
-  .side button { width: auto; flex: none; }
-  .side h3 { flex: none; margin: 0 0 0 8px; }
-  .page { height: auto; }
+  .row.main > :nth-child(3) { display: block; }
+  .row.main > :nth-child(4), .row.main .pane { display: none; }
+  .row.main .peek { -webkit-line-clamp: 2; }
+  dialog.talk[open] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .side { display: none; }
+  .page { height: auto; min-height: 0; }
+  .talk .top { padding: calc(4px + env(safe-area-inset-top)) 14px 4px 4px; gap: 4px; border-bottom: 1px solid var(--line); }
+  .talk .top > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .back { display: block; position: relative; flex: none; width: 44px; padding: 0; border: 0; background: none; font-size: 22px; line-height: 1; }
+  .back.more::after { content: ""; position: absolute; top: 8px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--wait); }
+  .chat { padding: 12px 16px 20px; }
+  .msg.you { max-width: 88%; margin: 20px 0 20px auto; }
+  .msg td, .msg th { min-width: 7em; }
+  #say { padding: 0 10px calc(10px + env(safe-area-inset-bottom)); }
+  .box button { width: 44px; height: 44px; }
+  .box textarea { margin: 4px 0; }
 }
 </style>
 </head>
@@ -187,6 +229,7 @@ dialog.talk[open] { display: grid; grid-template-columns: 270px minmax(0, 1fr); 
     <button data-view="tasks">Tasks</button>
     <button data-view="complaints">Complaints</button>
   </nav>
+  <button id="filter" aria-expanded="false">Filter</button>
   <select id="machine" aria-label="Machine"></select>
   <select id="repo" aria-label="Repo"></select>
   <input id="find" type="search" placeholder="Find a task" aria-label="Find a task">
@@ -214,7 +257,8 @@ const GROUPS = [
   ['working', 'Working'],
   ['idle', 'Stopped, pane still open'],
 ]
-const KEYS = 'Enter sends the answer. Shift+Enter starts a new line.'
+const TOUCH = matchMedia('(pointer: coarse)').matches
+const KEYS = TOUCH ? 'Write your answer' : 'Enter sends the answer. Shift+Enter starts a new line.'
 const STATE_TEXT = { open: 'Open', tonight: 'Fix tonight', started: 'Fix started', failed: 'Night start failed', closed: 'Closed' }
 const sent = new Map(), drafts = new Map(), details = new Map()
 let chats = {}, version = '', late = {}, hover = 0
@@ -290,15 +334,22 @@ function fold(id, title, list, make) {
 const BUSY = { waiting: 'Waits for you', working: 'Works now', idle: 'Ready' }
 const place = t => `${t.repo} on ${t.machine === 'here' ? 'this computer' : t.machine}`
 
+function peek(t) {
+  const last = chats[`${t.machine}/${t.id}`]?.messages.at(-1)
+  if (!last) return ''
+  const line = last.text.split('\n').map(l => l.replace(/^\s*([#>]+|[-*+]|\d+[.)])\s+|[*`]+/g, '').trim()).find(l => /[\p{L}\p{N}]/u.test(l)) || ''
+  return (last.who === 'you' ? 'You: ' : '') + line.slice(0, 200)
+}
+
 function mainRow(t) {
-  return el('button', { class: `row ${t.status}`, 'data-key': `${t.machine}/${t.id}`, onclick: () => openMain(t) },
-    el('span', {}, el('span', { class: 'name' }, t.repo), el('br'), el('span', { class: 'sub' }, `Pane ${t.terminal}`)),
+  return el('button', { class: `row main ${t.status}`, 'data-look': JSON.stringify([t.status, peek(t)]), 'data-key': `${t.machine}/${t.id}`, onclick: () => openMain(t) },
+    el('span', {}, el('span', { class: 'name' }, t.repo), el('span', { class: 'peek' }, peek(t)), el('span', { class: 'sub pane' }, `Pane ${t.terminal}`)),
     t.status === 'waiting' ? el('span', {}, el('span', { class: 'need' }, BUSY.waiting)) : el('span', { class: 'sub' }, BUSY[t.status]),
     el('span', { class: 'sub' }, label(t.machine)), el('span', { class: 'right sub' }, 'Open chat'))
 }
 
 function tasksView() {
-  const mains = online().flatMap(m => m.data.mains).filter(keep)
+  const mains = online().flatMap(m => m.data.mains).filter(keep).sort((a, b) => (b.status === 'waiting') - (a.status === 'waiting'))
   const all = online().flatMap(m => m.data.tasks).filter(keep).sort((a, b) => b.since - a.since)
   const held = online().flatMap(m => m.data.queue.map(q => ({ ...q, machine: m.name }))).filter(keep)
   const by = s => all.filter(t => t.status === s)
@@ -510,6 +561,7 @@ function markdown(text) {
 function threads(key) {
   const box = $('#threads')
   if (!box) return
+  $('.back')?.classList.toggle('more', online().some(m => m.data.mains.some(t => t.status === 'waiting' && `${t.machine}/${t.id}` !== key)))
   const list = online().map(m => [m.name, m.data.mains]).filter(([, mains]) => mains.length), look = JSON.stringify([key, list])
   if (look === box.dataset.look) return
   const focus = box.contains(document.activeElement) && document.activeElement.dataset.thread
@@ -538,7 +590,15 @@ async function hear() {
 }
 
 function live() {
-  for (const t of online().flatMap(m => m.data.mains)) t.status = chats[`${t.machine}/${t.id}`]?.status || t.status
+  for (const t of online().flatMap(m => m.data.mains)) {
+    const key = `${t.machine}/${t.id}`, old = $(`.main[data-key="${CSS.escape(key)}"]`)
+    t.status = chats[key]?.status || t.status
+    if (!old) continue
+    const row = mainRow(t), focus = old === document.activeElement
+    if (row.dataset.look === old.dataset.look) continue
+    old.replaceWith(row)
+    if (focus) row.focus()
+  }
   if (opened?.key) threads(opened.key)
 }
 
@@ -552,11 +612,32 @@ function notes(t) {
   return now
 }
 
+function remember(key) {
+  history[history.state?.panel ? 'replaceState' : 'pushState']({ panel: key }, '')
+}
+
+function reopen() {
+  const key = history.state?.panel, is = t => `${t.machine}/${t.id}` === key
+  if (!key) return panel.open && panel.close()
+  if (panel.open || !state) return
+  const main = online().flatMap(m => m.data.mains).find(is), task = online().flatMap(m => m.data.tasks).find(is)
+  if (main) openMain(main)
+  else if (task) openTask(task)
+  else history.replaceState(null, '')
+}
+
 function openMain(t) {
   const d = $('#detail'), key = `${t.machine}/${t.id}`, mine = opened = { key }
   const ask = el('div', { id: 'reply' }), list = el('div', { class: 'chat' }, el('div', { class: 'load', role: 'status', 'aria-label': 'Reading the messages' }, Array.from({ length: 6 }, () => el('i'))))
-  const text = el('textarea', { 'aria-label': 'Your message', placeholder: `Message ${place(t)}`, rows: 1, title: 'Enter sends the message. Shift+Enter starts a new line.', oninput: () => { drafts.set(key, text.value); grow() } })
-  const note = el('p', { class: 'bad', role: 'alert' }), send = el('button', { class: 'go', 'aria-label': 'Send', title: 'Send' }, '↑'), busy = el('div', { role: 'status' }), page = el('div', { class: 'page' })
+  const text = el('textarea', { enterkeyhint: 'send', 'aria-label': 'Your message', placeholder: `Message ${place(t)}`, rows: 1, title: 'Enter sends the message. Shift+Enter starts a new line.', oninput: () => { drafts.set(key, text.value); grow() } })
+  const note = el('p', { class: 'bad', role: 'alert' }), send = el('button', { class: 'go', 'aria-label': 'Send', title: 'Send' }, '↑'), busy = el('div', { role: 'status' }), down = el('button', { type: 'button', class: 'down', hidden: true, 'aria-label': 'Go to the newest message', onclick: () => { page.scrollTop = page.scrollHeight } }, '↓')
+  let atEnd = true
+  const page = el('div', { class: 'page', onscroll: () => {
+    const left = page.scrollHeight - page.scrollTop - page.clientHeight
+    atEnd = left < 80
+    down.hidden = left < 300
+  } })
+  new ResizeObserver(() => { if (atEnd) page.scrollTop = page.scrollHeight }).observe(page)
   const grow = () => { text.style.height = '36px'; text.style.height = `${text.scrollHeight}px` }
   let last = '', asking = false
   const draw = messages => {
@@ -621,8 +702,8 @@ function openMain(t) {
       if (opened !== mine) { problem = `Not sent to ${place(t)}: ${e.message}`; alerts() }
     }
     send.disabled = false
-  } }, note, el('div', { class: 'box', onclick: () => text.focus() }, text, send))
-  page.append(el('div', { class: 'top' }, el('div', {}, el('h2', { id: 'dtitle' }, t.repo), el('span', { class: 'sub' }, `${label(t.machine)} · pane ${t.terminal}`))), list, ask, form)
+  } }, down, note, el('div', { class: 'box', onclick: () => text.focus() }, text, send))
+  page.append(el('div', { class: 'top' }, el('button', { class: 'back', 'aria-label': 'Back to the board', onclick: () => d.close() }, '←'), el('div', {}, el('h2', { id: 'dtitle' }, t.repo), el('span', { class: 'sub' }, `${label(t.machine)} · pane ${t.terminal}`))), list, ask, form)
   if (d.open) $('.page').replaceWith(page)
   else {
     d.className = 'talk'
@@ -633,7 +714,8 @@ function openMain(t) {
   text.value = drafts.get(key) || ''
   grow()
   mine.show()
-  text.focus()
+  if (!TOUCH) text.focus()
+  remember(key)
 }
 
 async function openTask(t) {
@@ -645,6 +727,7 @@ async function openTask(t) {
       el('span', { class: 'sub' }, [t.repo, label(t.machine), t.branch, t.version && `dispatch ${t.version}`, t.cost && `$${t.cost}`].filter(Boolean).join(' · '))),
     el('button', { onclick: () => d.close() }, 'Close')), body)
   d.showModal()
+  remember(`${t.machine}/${t.id}`)
   if (t.status === 'waiting' && t.pane) {
     body.before(ask)
     reply(t, ask, mine)
@@ -709,6 +792,7 @@ function render() {
     if (b.dataset.view === view) b.setAttribute('aria-current', 'page')
     if (b.dataset.view === 'complaints') b.textContent = open ? `Complaints (${open})` : 'Complaints'
   }
+  $('#filter').className = $('#machine').value || $('#repo').value || $('#find').value.trim() ? 'on' : ''
   const focus = document.activeElement?.dataset?.key
   $('#view').replaceChildren(...[view === 'tasks' ? tasksView() : complaintsView()].flat(3).filter(Boolean))
   if (focus) document.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus()
@@ -724,22 +808,36 @@ async function load() {
     live()
     const now = JSON.stringify(out.machines.map(m => ({ ...m, data: m.data && { ...m.data, now: 0 } })))
     if (now !== shown || Date.now() - render.at > 60000) { shown = now; render.at = Date.now(); render() }
+    reopen()
     $('#fresh').textContent = `Read at ${new Date(out.at * 1000).toLocaleTimeString()}`
     $('#fresh').className = ''
     for (const t of online().flatMap(m => m.data.tasks)) if (['waiting', 'working', 'idle'].includes(t.status)) notes(t)
   } catch (e) {
-    $('#fresh').textContent = `Not updated: ${e.message}. Is dispatch-board running?`
+    $('#fresh').textContent = `Not updated: ${e.message}. ${/^(127\.|localhost)/.test(location.host) ? 'Is dispatch-board running?' : 'Is Tailscale on?'}`
     $('#fresh').className = 'bad'
   }
 }
 
-for (const b of document.querySelectorAll('header nav button')) b.addEventListener('click', () => { view = b.dataset.view; history.replaceState(null, '', `#${view}`); if (state) render() })
+for (const b of document.querySelectorAll('header nav button')) b.addEventListener('click', () => { view = b.dataset.view; history.replaceState(null, '', `#${view}`); if (state) render(); scrollTo(0, 0) })
+$('#filter').addEventListener('click', e => e.currentTarget.setAttribute('aria-expanded', document.body.classList.toggle('filters')))
 for (const s of ['#machine', '#repo']) $(s).addEventListener('change', () => state && render())
 $('#find').addEventListener('input', () => state && render())
 const panel = $('#detail')
 const outside = e => e.target === panel && e.clientX < panel.getBoundingClientRect().left
 let pressedOutside = false
-panel.addEventListener('close', () => { if (!panel.open) opened = null })
+panel.addEventListener('close', () => {
+  if (panel.open) return
+  opened = null
+  if (history.state?.panel) history.back()
+})
+addEventListener('popstate', reopen)
+const fit = () => {
+  if (visualViewport.scale !== 1) return
+  document.documentElement.style.setProperty('--tall', `${visualViewport.height}px`)
+  document.documentElement.style.setProperty('--top', `${visualViewport.offsetTop}px`)
+}
+for (const type of ['resize', 'scroll']) visualViewport.addEventListener(type, fit)
+fit()
 panel.addEventListener('pointerdown', e => { pressedOutside = outside(e) })
 panel.addEventListener('click', e => { if (pressedOutside && outside(e)) panel.close() })
 const listen = beat => (document.hidden && beat || !opened?.key && beat % 10 ? Promise.resolve() : hear()).finally(() => setTimeout(listen, 1000, beat + 1))
