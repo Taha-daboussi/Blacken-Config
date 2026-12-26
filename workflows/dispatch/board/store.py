@@ -351,9 +351,9 @@ def step(block):
         file = re.split(r"[/\\]", str(path))[-1]
         text = f"{name} {file}"
     else:
-        what = next((given[k] for k in ("description", "command", "pattern", "query", "url", "skill") if isinstance(given.get(k), str)), "")
+        what = next((given[k] for k in ("description", "pattern", "query", "skill") if isinstance(given.get(k), str)), "")
         tool = name.rpartition("__")[2].replace("_", " ")
-        text = what if name == "Bash" and what else f"{tool} {what}"
+        text = (what or "Run a command") if name == "Bash" else f"{tool} {what}"
     return " ".join(text.split())[:STEP_LIMIT]
 
 

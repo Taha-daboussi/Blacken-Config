@@ -265,9 +265,11 @@ class Talk(Base):
         agent = lambda *content: {"type": "assistant", "uuid": "a", "message": {"content": list(content)}}
         text = {"type": "text", "text": "Now I test it"}
         self.talk(agent(use("Bash", command="old")), agent(text, use("Bash", command="make test", description="Run the tests")),
-                  agent(use("Edit", file_path="/x/y/cart.js")), agent(use("Read", file_path="C:\\x\\shop.py")), agent(use("mcp__docs__read_page", query="a\nb")), agent(use("Bash", command="x" * 500)))
+                  agent(use("Edit", file_path="/x/y/cart.js")), agent(use("Read", file_path="C:\\x\\shop.py")), agent(use("mcp__docs__read_page", query="a\nb")), agent(use("Bash", command="curl -H token", description="x" * 500)))
         got = store.chat("42")
         self.assertEqual((got["steps"], got["count"]), (["Edit cart.js", "Read shop.py", "read page a b", "x" * store.STEP_LIMIT], 5))
+        self.talk(agent(use("Bash", command="curl -H token")), agent(use("WebFetch", url="https://x.example/?key=1")))
+        self.assertEqual(store.chat("42")["steps"], ["Run a command", "WebFetch"])
         self.talk(agent(use("Bash", command="old")), agent(text))
         self.assertEqual((store.chat("42")["steps"], store.chat("42")["count"]), ([], 0))
 
