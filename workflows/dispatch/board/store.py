@@ -19,6 +19,8 @@ NOTES = ("handoff.md", "report.md", "task.md", "plan.md", "questions.md", "expec
 NOTE_LIMIT = 200_000
 TALK_LIMIT = 4_000_000
 AGENTS = 20
+STEPS = 4
+STEP_LIMIT = 120
 CHAT_LIMIT = 40
 PER_TASK = 2
 MARKS = ("open", "tonight", "closed")
@@ -342,12 +344,25 @@ def typed(entry, text):
     return origin.get("kind") == "human" if isinstance(origin, dict) else not text.startswith("<")
 
 
+def step(block):
+    name, given = str(block.get("name") or ""), block.get("input") or {}
+    path = given.get("file_path") or given.get("notebook_path")
+    if path:
+        file = re.split(r"[/\\]", str(path))[-1]
+        text = f"{name} {file}"
+    else:
+        what = next((given[k] for k in ("description", "command", "pattern", "query", "url", "skill") if isinstance(given.get(k), str)), "")
+        tool = name.rpartition("__")[2].replace("_", " ")
+        text = what if name == "Bash" and what else f"{tool} {what}"
+    return " ".join(text.split())[:STEP_LIMIT]
+
+
 def chat(pid):
-    found, helpers = [], 0
+    found, helpers, steps = [], 0, []
     try:
         lines = tail(conversation(pid))
     except NoMessages:
-        return {"messages": [], "helpers": 0}
+        return {"messages": [], "helpers": 0, "steps": [], "count": 0}
     for line in lines:
         try:
             entry = json.loads(line)
@@ -360,14 +375,19 @@ def chat(pid):
             helpers = 0
         elif entry.get("subtype") == "turn_duration":
             helpers = entry.get("pendingBackgroundAgentCount") or 0
-        text = words((entry.get("message") or {}).get("content"))
+        content = (entry.get("message") or {}).get("content")
+        text = words(content)
         who = "agent" if kind == "assistant" and text else "you" if kind == "user" and typed(entry, text) else None
         if kind == "attachment" and extra.get("type") == "queued_command" and extra.get("commandMode") == "prompt":
             text = words(extra.get("prompt"))
             who = "you" if typed(extra, text) else None
         if who:
+            steps = []
+        if kind == "assistant" and isinstance(content, list):
+            steps += [step(b) for b in content if b.get("type") == "tool_use"]
+        if who:
             found.append({"id": entry.get("uuid"), "who": who, "text": text, "at": entry.get("timestamp")})
-    return {"messages": found[-CHAT_LIMIT:], "helpers": helpers}
+    return {"messages": found[-CHAT_LIMIT:], "helpers": helpers, "steps": steps[-STEPS:], "count": len(steps)}
 
 
 def chats(pids):
