@@ -12,6 +12,7 @@ DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".loca
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"), "dispatch")
 CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "dispatch")
 CLAUDE = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude")
+PROC = "/proc"
 SKILL = os.path.join(CLAUDE, "skills", "dispatch")
 COMPLAINTS = os.path.join(DATA, "complaints")
 NOTES = ("handoff.md", "report.md", "task.md", "plan.md", "questions.md", "expected.md", "investigation.md",
@@ -268,11 +269,23 @@ def tail(path):
         return f.read().decode("utf-8", "replace").splitlines()
 
 
+def claude_folder(pid):
+    try:
+        with open(os.path.join(PROC, pid, "environ"), "rb") as f:
+            started = dict(v.split(b"=", 1) for v in f.read().split(b"\0") if b"=" in v)
+    except OSError:
+        return CLAUDE
+    if not started:
+        return CLAUDE
+    return os.fsdecode(started.get(b"CLAUDE_CONFIG_DIR", b"")) or os.path.join(HOME, ".claude")
+
+
 def conversation(pid):
     if not re.fullmatch(r"\d{1,10}", pid):
         raise StoreError("bad process id")
-    session = (read_json(os.path.join(CLAUDE, "sessions", f"{pid}.json")) or {}).get("sessionId")
-    paths = glob.glob(os.path.join(CLAUDE, "projects", "*", f"{session}.jsonl")) if session and SAFE.match(session) else None
+    folder = claude_folder(pid)
+    session = (read_json(os.path.join(folder, "sessions", f"{pid}.json")) or {}).get("sessionId")
+    paths = glob.glob(os.path.join(glob.escape(folder), "projects", "*", f"{session}.jsonl")) if session and SAFE.match(session) else None
     if paths is None:
         raise StoreError("The conversation of this pane was not found.")
     if not paths:
