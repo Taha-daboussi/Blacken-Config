@@ -7,6 +7,7 @@ Three parts, cheapest first: a runner that only collects evidence, a script that
 - The pane
 - Runner (sub-agent `dispatch-e2e-ui`)
 - Script runner (`dispatch-ui-run`)
+- Guest checks
 - Script diff (`dispatch-ui-diff`)
 - Judge (sub-agent `dispatch-ui-judge`)
 - Report
@@ -18,7 +19,7 @@ A task in the quick lane does not run this file, unless "Lanes" of `build.md` sa
 0. **Passes.** A desktop pass always runs (sides `before` and `after`). A **phone pass** (sides `before-phone` and `after-phone`) also runs for a web app (the UI env is a URL, not a chat app in a browser) when the task is UI or the branch changes a style file. A style file: `git diff --name-only origin/<default>...HEAD` shows `.css`, `.scss`, `.sass`, `.less`, a `tailwind.config.*` or `postcss.config.*`, or a token or theme file that `design.md` names. The phone size is the phone width of `design.md` "Screen variants" (default 390x844). Run the passes one after the other, never at the same time on one env. Tell each runner whether the branch changes a style file.
 1. Claim the UI env of BLACKFILE.md "Where the branch runs" for the default branch. Start `dispatch-e2e-ui` with side `before`, the task folder, the env, a `BU_NAME` (`<slug>-before`), and the time cap (BLACKFILE.md, default 20 minutes; the cap is for each pass). Then side `before-phone` (`BU_NAME` `<slug>-before-phone`) when the phone pass runs. Skip a side when its `run.json` exists from an earlier round.
 2. Run the task branch on the env. Start `dispatch-e2e-ui` with side `after` (`BU_NAME` `<slug>-after`), then side `after-phone` when the phone pass runs.
-   **Script runner.** When `test-env.md` says `UI runner: script`, the first pass writes `<task>/ui-steps.py` (see "Script runner"), and you run each other pass and each later round yourself, with no sub-agent: `dispatch-ui-run --task <task> --side <side> --url <url> --branch <branch> --sha <sha>` (add `--again` to replace a side of an earlier round). Exit code 1 means that a step is not done. Read its note in `run.json`, its shot and `<NN>.tree.txt`. Only when the element is on the page under another name, start `dispatch-e2e-ui` for that side to correct the locator. Any other cause is the result of the step.
+   **Script runner.** When `test-env.md` says `UI runner: script`, the first pass writes `<task>/ui-steps.py` (see "Script runner"), and you run each other pass and each later round yourself, with no sub-agent: `dispatch-ui-run --task <task> --side <side> --url <url> --branch <branch> --sha <sha>` (add `--again` to replace a side of an earlier round). If the guest check fails, stop and read `checks/after.json` as described below. Otherwise exit code 1 means that a step is not done. Read its note in `run.json`, its shot and `<NN>.tree.txt`. Only when the element is on the page under another name, start `dispatch-e2e-ui` for that side to correct the locator. Any other cause is the result of the step.
 3. Script checks, no judge: a step is FAIL when its `<NN>.errors.json` (side `after` or `after-phone`) has an entry, or when its `<NN>.layout.json` (side `after-phone`) says that the page scrolls to the side, unless `expected.md` names that error or that scroll as expected. The entries are the reason.
 4. For each step with a screen, and for each pass: `dispatch-ui-diff --expected <task>/expected.md --step <N> --dom <task>/shots/<after side>/<NN>.dom.txt --before <task>/shots/<before side>/<NN>.png --after <task>/shots/<after side>/<NN>.png --out <task>/judge/<NN>[-phone].diff.json`.
 5. Start one `dispatch-ui-judge` for each step and pass that has a line marked `← changed`, a difference in the script diff, or variant shots. When the branch changes a style file, also for every other step with a screen, on both passes: a style change can break a screen that the task does not name. Give each judge only the paths of its step and pass (the variant shots too), and tell it the pass (`desktop` or `phone`). Start all judges in one message. Any other step passes with no judge.
@@ -27,6 +28,7 @@ A task in the quick lane does not run this file, unless "Lanes" of `build.md` sa
 
 ## Runner (sub-agent `dispatch-e2e-ui`)
 
+0. On desktop `after`, when the entire flow meets "Guest checks" and the project allows it, write the repeatable steps in `<task>/ui-steps.py` as in "Script runner". Include `check_guest`. Run the functional command below before collecting final evidence. Stop on failure and return `checks/after.json`. Do not run a second guest check if the script runner already ran it.
 1. Load `browser-harness`. Use only your `BU_NAME`, and open your own tab with `new_tab(url)`. Never drive a tab that you did not open. On side `before-phone` or `after-phone`, before you load the first page, set the phone size for the whole run: `cdp("Emulation.setDeviceMetricsOverride", width=W, height=H, deviceScaleFactor=3, mobile=True)` and `cdp("Emulation.setTouchEmulationEnabled", enabled=True)` (W and H from the pane, default 390x844).
 2. **Error recorder** (only for a web app of this repo, not for a chat app in a browser such as Telegram Web): before you open the first page, run `cdp("Page.addScriptToEvaluateOnNewDocument", source=REC)` with the recorder below, so it runs on each page load. It records page errors, `console.error` lines, and each request that fails or answers 400 or more.
 
@@ -79,11 +81,28 @@ def open_sort(page, base):
    - `area`: what the step names: `"page"` (full page, plus the first screen in `<NN>.view.png`), `"screen"` (the visible part; the text file still holds the whole page), or a selector of one part (for example `role=dialog`). `changed=True` when the step has a line marked `← changed`. `only`: a step that exists on one pass only.
    - Find elements by what the user sees: `get_by_role`, `get_by_label`, `get_by_text`. Use a CSS selector only when these do not work.
    - Each function does the action of its step and nothing more, with real clicks. A step with two actions in `expected.md` (select, then `Apply`) stays one function. A step that opens a changed URL can compute it from `page.url`. No `evaluate`, no `force=True`, no `sleep`, no `try`, no `if`, and no check of the result: the judge checks. A native select opens outside the page, so `focus()` shows its options in the text, not in the shot.
-3. Run it: `dispatch-ui-run --task <task> --side <side> --url <url> --branch <branch> --sha <sha>`, with `--error-hosts` from "UI error check" (use the port of this side when it differs), and `--size`, `--theme` and `--themes` from "Screen variants" of `design.md`. Add `--all-steps-themed` when the pane says that the branch changes a style file.
+3. For each eligible flow add the guest check below. Run it: `dispatch-ui-run --task <task> --side <side> --url <url> --branch <branch> --sha <sha>`, with `--error-hosts` from "UI error check" (use the port of this side when it differs), and `--size`, `--theme` and `--themes` from "Screen variants" of `design.md`. Add `--all-steps-themed` when the pane says that the branch changes a style file.
    The script holds the phone steps too. Find their elements at phone size; the phone sides prove them.
 4. A step that is not done: read `<NN>.tree.txt`. When the element is on the page under another name, correct the locator and run the side again with `--again`. Never change the action of a step, and never add a step to get past a problem. Any other cause is the result: return it.
 
 `run.json` holds `script_sha256`. When it differs between two sides, the script changed between them: say in `report.md` which locator changed.
+
+## Guest checks
+
+Use Blood Browser first for approved, repeatable desktop web flows such as reading a page, navigation, filtering, sorting and client-side validation. The entire script must be safe to replay in a fresh guest session. Use only public HTTPS or an approved loopback app, with no secrets or signed links. Exclude sign-in, private data, payments, cart changes, saved edits, submissions and any flow that writes, including a GET with side effects. Keep the existing runner when in doubt. Never change the approved test surface.
+
+For eligible scripts, add one function outside the step functions. Its presence declares that every desktop step is safe to repeat. Use a real assertion from `expected.md` for the final state, without extra actions. For example:
+
+```python
+def check_guest(page):
+    from playwright.sync_api import expect
+    expect(page.get_by_role("heading", name="Sale")).to_be_visible()
+```
+
+- During fix iterations and for standalone functional probes, use `dispatch-ui-run --functional --task <task> --side after --url <url> --sha <sha>`. This writes `checks/after.json` only. It never replaces the required visual pass. Keep probe scripts in a dedicated probe folder and pass that folder as `--task`.
+- The normal script runner automatically runs the guest check on desktop `after` before collecting Chromium evidence. Other sides stay on Chromium. With another configured runner, run the separate functional command for eligible flows when the project permits it. Keep the configured runner for the final evidence.
+- Blood launch and Playwright compatibility failures retry the guest check once in Chromium. Record the fallback reason in the report. A failed assertion, page error or blocked write is a failure. Read the current `checks/after.json`, stop, and report the failure. If the command stopped before writing a result, report the command error instead. Never remove a check to make a run pass.
+- A successful full pass records the guest result under `functional` in `shots/after/run.json`. Record the engine and outcome. Use the Chromium evidence for all visual comparisons.
 
 ## Script diff (`dispatch-ui-diff`)
 

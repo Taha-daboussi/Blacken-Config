@@ -37,7 +37,16 @@ rm -rf "$probe"
 wrapper() {
   local target=$1
   case $target in "$HOME"/*) target="\$HOME${target#"$HOME"}" ;; esac
-  printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$target"
+  printf '#!/usr/bin/env bash\n'
+  if [[ $target == */dispatch-ui-run && $OSTYPE == msys* ]]; then
+    # Git Bash can run python3 even when uv cannot traverse a Windows Python junction.
+    cat <<'UV'
+if [[ -z ${UV_PYTHON:-} ]] && command -v python3 >/dev/null; then
+  python_path=$(python3 -c 'import sys; print(sys.executable)' 2>/dev/null) && export UV_PYTHON=${python_path%$'\r'}
+fi
+UV
+  fi
+  printf 'exec "%s" "$@"\n' "$target"
 }
 
 backup_old() {
@@ -90,6 +99,7 @@ optional=(
   "python3:dispatch-stats and dispatch-ui-diff"
   "magick:the pixel diff of the UI e2e"
   "tesseract:the OCR text of the UI e2e"
+  "blood-browser:public research and functional guest checks (see README.md)"
   "browser-harness:the web UI e2e (or the tool that test-env.md names)"
   "uv:dispatch-ui-run, the script runner of the UI e2e (it also needs chromium or google-chrome)"
   "agent-browser:the UI e2e of a repo with UI runner: script"

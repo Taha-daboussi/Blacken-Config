@@ -43,6 +43,8 @@ The plan step runs only in the deep lane (`references/lanes.md`). A task is deep
 
 ## Probes (sub-agent `dispatch-prober`)
 
+For approved repeatable guest web probes, use the functional command in [Guest checks](e2e-ui.md#guest-checks) first. Include the exact steps and assertion in the probe. Keep the configured project tool for authenticated, state-changing or visual work.
+
 The planner returns `probes.md` first. When it lists probes (not `none`):
 
 1. Make the probe worktree at the commit of the task worktree: `git -C <main> worktree add --detach <task folder>/probe-wt $(git -C <worktree> rev-parse HEAD)`.

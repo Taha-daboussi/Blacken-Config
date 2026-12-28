@@ -23,17 +23,24 @@ def theme(page, name): optional, for an app that does not follow prefers-color-s
 It writes the files of references/e2e-ui.md: <NN>.png, .dom.txt, .ocr.txt, .errors.json, .layout.json
 (phone), <NN>.<theme>.png and .dom.txt (after sides), <NN>.view.png (area "page"), and run.json.
 A step that fails stops the run: <NN>.tree.txt then holds the elements of the page.
-Needs: uv, tesseract, and chromium or google-chrome.
+Add def check_guest(page) with a final assertion only for repeatable, read-only, signed-out
+desktop steps. This opts the after side into a Blood Browser check before Chromium evidence.
+--functional runs just that check and writes checks/after.json. No OCR or screenshots.
+Needs: uv, optional blood-browser, and chromium or google-chrome for fallback and evidence.
+The evidence pass also needs tesseract.
 """
 import argparse
 import hashlib
+import ipaddress
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -185,7 +192,7 @@ def load_script(path):
         sys.exit(f"dispatch-ui-run: no @step in {path}")
     if numbers != sorted(set(numbers)):
         sys.exit(f"dispatch-ui-run: the step numbers in {path} are not in order, or one shows two times: {numbers}")
-    return steps, scope.get("theme")
+    return steps, scope.get("theme"), scope.get("check_guest")
 
 
 class Recorder:
@@ -352,7 +359,129 @@ def browser_path():
     for name in ("chromium", "chromium-browser", "google-chrome-stable", "google-chrome"):
         if path := shutil.which(name):
             return path
+    if os.name == "nt":
+        for root in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+            if root in os.environ:
+                path = Path(os.environ[root]) / "Google/Chrome/Application/chrome.exe"
+                if path.is_file():
+                    return str(path)
     sys.exit("dispatch-ui-run: no chromium or google-chrome on PATH")
+
+
+def guest_url(url):
+    parts = urlsplit(url)
+    if (not parts.hostname or parts.username is not None or parts.query or parts.fragment
+            or "\\" in url or any(c.isspace() for c in url)):
+        return False
+    if parts.hostname in ("127.0.0.1", "localhost", "::1"):
+        return parts.scheme in ("http", "https")
+    if parts.scheme != "https" or "." not in parts.hostname or parts.hostname.endswith((".local", ".internal")):
+        return False
+    try:
+        return ipaddress.ip_address(parts.hostname).is_global
+    except ValueError:
+        return True
+
+
+@contextmanager
+def guest_browser(play, engine, url):
+    if engine == "chromium":
+        browser = play.chromium.launch(executable_path=browser_path())
+    elif os.name == "nt" and not os.environ.get("DISPATCH_BLOOD_BROWSER"):
+        # Native Blood on Windows supports extraction only. Reuse the pinned MCP image.
+        with windows_blood(play, url) as browser:
+            yield browser
+        return
+    else:
+        path = os.environ.get("DISPATCH_BLOOD_BROWSER") or shutil.which("blood-browser")
+        if not path:
+            raise FileNotFoundError("blood-browser is not installed")
+        browser = play.chromium.launch(executable_path=path, timeout=5000)
+    try:
+        yield browser
+    finally:
+        browser.close()
+
+
+@contextmanager
+def windows_blood(play, url):
+    image = "ghcr.io/context-dot-dev/blood-browser@sha256:1d8e3f849b9ca9ddcb95c807407d36bb5f43827882994cc927a88b56e2220a71"
+    name = "dispatch-blood-" + secrets.token_hex(8)
+    token = secrets.token_hex(24)
+
+    def docker(*args):
+        return subprocess.check_output(["docker", *args], timeout=15, text=True,
+                                       env={**os.environ, "BLOOD_BROWSER_TOKEN": token}).strip()
+
+    extra = []
+    if urlsplit(url).hostname in ("127.0.0.1", "localhost"):
+        # Blood's resolver needs an IP here. Docker Desktop supplies the host gateway.
+        host = docker("run", "--rm", "--pull=never", "--entrypoint", "getent", image,
+                      "ahostsv4", "host.docker.internal").split()[0]
+        extra = ["--allow-private-networks",
+                 f"--host-resolver-rules=MAP 127.0.0.1 {host}, MAP localhost {host}"]
+    try:
+        docker("run", "-d", "--rm", "--name", name, "--pull=never", "--no-healthcheck",
+               "--cap-drop=ALL", "--security-opt=no-new-privileges", "-e", "BLOOD_BROWSER_TOKEN",
+               "-p", "127.0.0.1::9222", image, "serve", "--cdp", "--host=0.0.0.0", *extra)
+        addr = docker("port", name, "9222/tcp")
+        browser = play.chromium.connect_over_cdp(f"http://{addr}", timeout=5000,
+                                                headers={"Authorization": f"Bearer {token}"})
+        try:
+            yield browser
+        finally:
+            browser.close()
+    finally:
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=10)
+
+
+def functional_check(play, args, steps, check, viewport, started):
+    """Replay only explicitly repeatable guest steps. Never retry a failed assertion or a write."""
+    result = {"passed": False}
+    for engine in ("blood", "chromium"):
+        result["browser"] = engine
+        blocked, recorder = [], None
+
+        def guard(route):
+            method = route.request.method
+            if method not in ("GET", "HEAD", "OPTIONS"):
+                blocked.append(f"blocked {method} during guest check")
+                route.abort()
+            else:
+                route.continue_()
+
+        try:
+            with guest_browser(play, engine, args.url) as browser:
+                context = browser.new_context(viewport=viewport, service_workers="block")
+                context.route("**/*", guard)
+                recorder = Recorder(context, args.hosts)
+                page = context.new_page()
+                for step in steps:
+                    left = args.cap * 60 - (time.monotonic() - started)
+                    if left <= 0:
+                        raise TimeoutError("time cap")
+                    page.set_default_timeout(min(ACTION_CAP, left) * 1000)
+                    step["fn"](page, args.url)
+                    if blocked:
+                        raise ValueError(blocked[0])
+                if check(page) is False:
+                    raise AssertionError("check_guest returned False")
+                if blocked:
+                    raise ValueError(blocked[0])
+                if recorder.entries and args.hosts != ["none"]:
+                    raise ValueError(str(recorder.entries[0]))
+            result["passed"] = True
+        except Exception as exc:
+            reason = blocked[0] if blocked else f"{type(exc).__name__}: {exc}"[:500]
+            startup_error = recorder is None and isinstance(exc, (OSError, subprocess.SubprocessError))
+            if engine == "blood" and not blocked and (startup_error or isinstance(exc, Error)):
+                result["fallback"] = reason
+                print(f"Blood unavailable or incompatible, using Chromium: {reason}", file=sys.stderr)
+                continue
+            result["failure"] = reason
+        break
+    result["seconds"] = round(time.monotonic() - started, 2)
+    return result
 
 
 def main():
@@ -369,6 +498,7 @@ def main():
     ap.add_argument("--branch", default="")
     ap.add_argument("--sha", default="")
     ap.add_argument("--again", action="store_true", help="replace the evidence of an earlier run of this side")
+    ap.add_argument("--functional", action="store_true", help="guest check only, no visual evidence (after desktop)")
     args = ap.parse_args()
 
     script, out = args.task / "ui-steps.py", args.task / "shots" / args.side
@@ -382,23 +512,43 @@ def main():
     width, height = map(int, size.split("x"))
     args.hosts = [h.strip() for h in args.error_hosts.split(",") if h.strip()] or [urlsplit(args.url).netloc]
     args.themes = [t.strip() for t in args.themes.split(",") if t.strip()]
-    steps, theme_switch = load_script(script)
+    steps, theme_switch, check = load_script(script)
     wanted, skipped = steps_of_pass(steps, args.phone)
     if not wanted:
         sys.exit(f"dispatch-ui-run: no step of {script} is for side {args.side}")
-    out.mkdir(parents=True, exist_ok=True)
-    if (out / "run.json").exists() and not args.again:
-        sys.exit(f"dispatch-ui-run: {out}/run.json exists. Use --again to replace it.")
-    clean(out)
+    eligible = args.side == "after" and callable(check) and guest_url(args.url)
+    if args.functional and not eligible:
+        sys.exit("dispatch-ui-run: --functional needs check_guest(page), side after and a clean public HTTPS or loopback URL")
+    if not args.functional:
+        out.mkdir(parents=True, exist_ok=True)
+        if (out / "run.json").exists() and not args.again:
+            sys.exit(f"dispatch-ui-run: {out}/run.json exists. Use --again to replace it.")
+        ocr = shutil.which("tesseract")
+        if not ocr and os.name == "nt":
+            ocr = shutil.which(str(Path.home() / "AppData/Local/Programs/Tesseract-OCR/tesseract.exe"))
+        if not ocr:
+            sys.exit("dispatch-ui-run: install Tesseract for the visual pass")
+        clean(out)
 
     result = {"side": args.side, "branch": args.branch, "sha": args.sha, "env": args.url, "size": size,
               "runner": "dispatch-ui-run", "script_sha256": hashlib.sha256(script.read_bytes()).hexdigest()[:16],
               "started": now(), "ended": "", "not_in_this_pass": skipped, "steps": []}
     started, readers, stopped = time.monotonic(), [], ""
     with sync_playwright() as play:
+        viewport = {"width": width, "height": height}
+        if eligible:
+            outcome = functional_check(play, args, wanted, check, viewport, started)
+            result["functional"] = outcome
+            print("Guest check:", json.dumps(outcome))
+            if args.functional or not outcome["passed"]:
+                checks = args.task / "checks"
+                checks.mkdir(exist_ok=True)
+                (checks / "after.json").write_text(json.dumps({**outcome, "script_sha256": result["script_sha256"],
+                                                              "sha": args.sha, "started": result["started"]}, indent=1) + "\n")
+                sys.exit(0 if outcome["passed"] else 1)
         browser = play.chromium.launch(executable_path=browser_path())
         result["browser"] = f"chromium {browser.version}"
-        context = browser.new_context(viewport={"width": width, "height": height}, color_scheme=args.theme if not theme_switch else None,
+        context = browser.new_context(viewport=viewport, color_scheme=args.theme if not theme_switch else None,
                                       device_scale_factor=2 if args.phone else 1, is_mobile=args.phone, has_touch=args.phone)
         context.add_init_script(WATCH_JS)
         recorder, page = Recorder(context, args.hosts), context.new_page()
@@ -410,7 +560,7 @@ def main():
             result["steps"].append(record)
             if png:
                 readers.append((record["n"], subprocess.Popen(
-                    ["tesseract", png, png.with_suffix(".ocr")], env={**os.environ, "OMP_THREAD_LIMIT": "1"},
+                    [ocr, png, png.with_suffix(".ocr")], env={**os.environ, "OMP_THREAD_LIMIT": "1"},
                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)))
             if not record["done"]:
                 stopped = "time cap" if record["note"] == "time cap" else f"not reached: step {step['n']} failed"
