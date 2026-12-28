@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline' file:; img-src 'self' file:">
+<title>Dispatch · Browser comparison</title>
+<style>
+*{box-sizing:border-box}
+body{max-width:2000px;margin:auto;background:#101923;color:#f3f6f9;font:15px system-ui,sans-serif;padding:16px 2vw}
+header,footer,nav{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header,footer{justify-content:space-between}
+h1{font-size:clamp(18px,1.6vw,26px);margin:0}
+#mode{color:#7cdbbf;font-weight:600}
+button,a{font:inherit;background:#233648;color:#eef6fa;border:1px solid #405566;border-radius:7px;padding:8px 14px;text-decoration:none}
+button:hover,a:hover{background:#354e64;cursor:pointer}
+main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;text-align:center}
+h2{font-size:19px;color:#71dfc1;margin:14px 0 9px}
+section+section h2{color:#91c3ff}
+img{display:block;object-fit:contain;width:100%;height:calc(100dvh - 225px);min-height:240px}
+section a{padding:0;border:none;background:none;display:block}
+p,footer{color:#b1c3d6;font-variant-numeric:tabular-nums}
+input{width:100%;accent-color:#66daba;margin:6px auto 12px}
+@media(max-width:750px){main{grid-template-columns:1fr}img{height:auto}body{font-size:13px}button{padding:6px}}
+</style>
+<header><h1><span id="mode">Starting</span> · <span id="action">Waiting for both browsers</span></h1>
+<nav><button id="prev">← Previous</button><button id="play">Pause</button><button id="next">Next →</button></nav></header>
+<main>
+<section><h2>Blood Browser</h2><a target="_blank" rel="noopener"><img alt="Blood Browser capture"></a><p></p></section>
+<section><h2>Chromium</h2><a target="_blank" rel="noopener"><img alt="Chromium capture"></a><p></p></section>
+</main>
+<input id="seek" aria-label="Frame" type="range" min="0" max="0" value="0">
+<footer><span id="summary">Opening the comparison…</span><span>Space to pause · Arrows for checkpoints · Select an image for full size</span></footer>
+<script>
+const el=id=>document.getElementById(id);
+let data, index=0, paused=false, timer;
+function show(){
+  clearTimeout(timer);
+  const frames=data.frames, live=data.status==='running', failed=data.status==='failed';
+  el('mode').textContent=failed?'Run failed':paused?'Paused':live?'Live':'Replay';
+  el('play').textContent=paused?'Resume':'Pause';
+  el('summary').textContent=failed?'Incomplete run. See the runner log.':frames.filter(f=>f.checkpoint).length+' screenshot pairs  ·  '+data.size.join(' × ')+'  ·  '+frames.length+' frames';
+  if(!frames.length)return;
+  const f=frames[index];
+  el('seek').max=frames.length-1;
+  el('seek').value=index;
+  el('action').textContent=f.title;
+  document.querySelectorAll('section').forEach((s,i)=>{
+    const v=f.views[i];
+    s.querySelector('img').src=v.file;
+    s.querySelector('a').href=v.file;
+    s.querySelector('p').textContent='Startup '+data.startup[i]+' ms   ·   Action + capture '+v.ms+' ms   ·   Scroll '+v.state[0]+' px';
+  });
+  if(!live&&!paused&&!failed&&frames.length>1)timer=setTimeout(()=>{index=(index+1)%frames.length;show()},f.checkpoint?1700:65);
+}
+function jump(d){
+  if(!data?.frames.length)return;
+  const n=data.frames.length;
+  for(let k=1;k<=n;k++){
+    let j=(index+d*k+n)%n;
+    if(data.frames[j].checkpoint){index=j;paused=true;show();return}
+  }
+}
+function toggle(){if(data){paused=!paused;show()}}
+el('play').onclick=toggle;
+el('prev').onclick=()=>jump(-1);
+el('next').onclick=()=>jump(1);
+el('seek').oninput=e=>{if(data){index=Number(e.target.value);paused=true;show()}};
+document.addEventListener('keydown',e=>{
+  if(e.key===' '||e.key==='ArrowRight'||e.key==='ArrowLeft'){
+    e.preventDefault();
+    if(e.key===' ')toggle();else jump(e.key==='ArrowRight'?1:-1);
+  }
+});
+function load(){
+  const s=document.createElement('script');
+  s.src='timeline.js?'+Date.now();
+  s.onload=()=>{
+    s.remove();
+    const wasLive=data?.status==='running';
+    data=window.timeline;
+    if(!paused&&wasLive)index=Math.max(0,data.frames.length-1);
+    show();
+    if(data.status==='running')setTimeout(load,90);
+  };
+  s.onerror=()=>{s.remove();el('summary').textContent='Missing timeline.js. Keep the entire comparison folder together.'};
+  document.head.append(s);
+}
+load()
+</script>
+</html>

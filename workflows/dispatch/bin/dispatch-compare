@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -eu
+base=$(dirname "$(readlink -f "$0")")/..
+if [[ $OSTYPE == msys* && -z ${UV_PYTHON:-} ]]; then
+  python_path=$(python3 -c 'import sys; print(sys.executable)')
+  export UV_PYTHON=${python_path%$'\r'}
+fi
+exec uv run --quiet --no-project --script "$base/compare/run.py" "$@"

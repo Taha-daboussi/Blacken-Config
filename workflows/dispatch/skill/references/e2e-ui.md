@@ -104,6 +104,12 @@ def check_guest(page):
 - Blood launch and Playwright compatibility failures retry the guest check once in Chromium. Record the fallback reason in the report. A failed assertion, page error or blocked write is a failure. Read the current `checks/after.json`, stop, and report the failure. If the command stopped before writing a result, report the command error instead. Never remove a check to make a run pass.
 - A successful full pass records the guest result under `functional` in `shots/after/run.json`. Record the engine and outcome. Use the Chromium evidence for all visual comparisons.
 
+## Side-by-side replay
+
+Only when the user requests a browser comparison, run `dispatch-compare --task <task> --url <url>` on an approved flow that qualifies under "Guest checks". This runs the desktop steps and final assertion in each engine. The command fails if either browser fails. No fallback substitutes the other browser. Keep normal E2E verification separate.
+
+For a fictional feed use `dispatch-compare --demo`. Add `--open` to show the live view on the local desktop. On a remote machine keep the whole comparison folder together and return the path of `index.html`. Never publish a capture without approval.
+
 ## Script diff (`dispatch-ui-diff`)
 
 It reads the expected screen of the step, compares it line by line with the DOM text, and writes JSON:

@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Fieldnotes · Sample feed</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f4f5;font:16px/1.45 "DejaVu Sans",sans-serif;color:#142b37}
+main{margin:auto;width:680px;background:white;border:1px solid #d7e0e3;min-height:100vh}
+header{padding:22px 30px 18px;display:flex;align-items:center;justify-content:space-between}
+strong{font-size:25px;letter-spacing:-1px}small{font-size:12px;letter-spacing:1px;color:#55717c}
+nav{display:flex;border-bottom:1px solid #d9e2e6}button{font:inherit;font-weight:bold;cursor:pointer;background:white;border:none;padding:0;color:#007368}
+nav button{width:50%;font-size:15px;padding:12px 0;border-bottom:3px solid transparent;color:#647986}
+nav button.active{border-color:#007e73;color:#153743}article{display:flex;padding:23px 26px 21px;border-bottom:1px solid #d9e2e6}
+.avatar{height:46px;min-width:46px;border-radius:50%;color:white;text-align:center;font-weight:bold;line-height:46px;font-size:14px}
+.post{margin-left:15px;width:552px}span{font-size:14px;color:#667984}p{margin:6px 0 12px}.post button{font-size:14px;margin:0 0 14px}
+footer{font-size:13px;color:#536d78;word-spacing:4px;margin-top:12px}.poster{height:165px;padding:24px;background:#144b4d;color:white;border-radius:14px;overflow:hidden;position:relative}
+.poster b{font-size:30px;letter-spacing:-1px;display:block;margin:12px 0 5px}.poster i{display:block;position:absolute;right:35px;top:24px;width:118px;height:118px;border-radius:50%;border:22px solid #ffcb79}
+.poster em{display:block;position:absolute;top:65px;right:80px;width:118px;height:118px;border-radius:50%;border:3px solid #fdfaf0}
+</style><main><header><strong>Fieldnotes<span style="color:#009782;font-size:25px">.</span></strong><small>FICTIONAL FEED</small></header>
+<nav><button class="active" id="all">For you</button><button id="following">Following</button></nav><section></section></main>
+<script>
+const people=[
+['Iris Brook','ibrook','#0c756c','Our little print club is opening its studio this Friday. Bring a sketch, take home a two-color poster.','Open studio','Friday, 18:00','We have paper, ink and two presses. The first hour is for beginners, and everyone gets a turn.'],
+['Theo North','thenorth','#3959a5','Three trains, one ferry and a very patient bicycle. Finally made it to the coast before sunset.'],
+['Nina Vale','ninav','#a85538','The community garden has a seed exchange this weekend. I’ll bring basil, lemon thyme and enough tomatoes for the whole block.','Seed swap','Saturday, 10:00'],
+['Miles Lake','mileslake','#765186','Today’s tiny victory was fixing the old radio in the workshop. The tuning dial finally moves smoothly again.'],
+['June Ash','juneash','#216674','I’ve been drawing one storefront every morning. Here’s an invitation to join the next walk.','Sketch walk','Sunday, 09:30'],
+['Arlo Finch','finch','#955025','We logged seven species on our first sunrise bird walk, including a kingfisher right beside the old mill.'],
+['Lena West','lenaw','#784583','A night of small telescopes and big questions. The astronomy club is setting up in the park.','Moon watch','Tuesday, 20:00'],
+['Max Bay','maxbay','#3f5589','The library just added a shelf of board games. First pick tonight is a cooperative puzzle.'],
+['Ada Pine','adap','#195274','A Saturday workshop for people who want to bind their own notebooks. All materials provided.','Bookbinding','Saturday, 14:00'],
+['Ren Fern','renfern','#7f563b','The first pears of the season are ready. Leave a basket by the gate if you want some.']];
+function render(only){
+ let html='';
+ people.forEach(([name,user,color,post,title,date,extra],i)=>{
+ if(only&&i%2)return;
+ html+='<article><div class="avatar" style="background:'+color+'">'+name.split(' ').map(s=>s[0]).join('')+'</div><div class="post"><b>'+name+'</b> <span>@'+user+' · '+(i*4+2)+'m</span><p>'+post+'</p>';
+ if(extra)html+='<button id="more" onclick="this.outerHTML=\'<p id=detail>'+extra+' </p>\'">Show more</button>';
+ if(title)html+='<div class="poster" style="background:'+color+'"><i></i><em></em>FIELD CLUB / 0'+(i+1)+'<b>'+title+'</b>'+date+'</div>';
+ html+='<footer>'+(i+3)+' replies　　　 '+(19+i*8)+' reposts　　　 '+(97+i*41)+' likes</footer></div></article>';
+ });
+ document.querySelector('section').innerHTML=html;
+ document.querySelector('#all').className=only?'':'active';document.querySelector('#following').className=only?'active':'';
+}
+document.querySelector('#following').onclick=()=>render(true);document.querySelector('#all').onclick=()=>render(false);render(false)
+</script></html>
