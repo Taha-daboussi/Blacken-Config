@@ -34,6 +34,7 @@ class Base(unittest.TestCase):
         os.environ.update(self.env)
         importlib.reload(store)
         importlib.reload(summary)
+        store.PROC = f"{self.root}/proc"
         self.repo = f"{self.root}/shop"
         subprocess.run(["git", "init", "-q", self.repo], check=True)
         self.write("config/dispatch/shop/BLACKFILE.md", "x")
@@ -272,6 +273,18 @@ class Talk(Base):
         self.assertEqual(store.chat("42")["steps"], ["Run a command", "WebFetch"])
         self.talk(agent(use("Bash", command="old")), agent(text))
         self.assertEqual((store.chat("42")["steps"], store.chat("42")["count"]), ([], 0))
+
+    def test_the_chat_comes_from_the_settings_folder_of_the_agent(self):
+        store.HOME = f"{self.root}/home"
+        for folder, text in (("claude", "board"), ("own", "own"), ("home/.claude", "default")):
+            self.write(f"{folder}/sessions/77.json", json.dumps({"sessionId": "s-7"}))
+            self.write(f"{folder}/projects/-x/s-7.jsonl", json.dumps({"type": "user", "uuid": "u", "message": {"content": text}}) + "\n")
+        said = lambda: store.chat("77")["messages"][0]["text"]
+        self.assertEqual(said(), "board")
+        self.write("proc/77/environ", f"A=1\0CLAUDE_CONFIG_DIR={self.root}/own\0B=2\0")
+        self.assertEqual(said(), "own")
+        self.write("proc/77/environ", "A=1\0")
+        self.assertEqual(said(), "default")
 
     def test_a_new_thread_has_no_messages(self):
         self.write("claude/sessions/43.json", json.dumps({"sessionId": "s-2"}))
