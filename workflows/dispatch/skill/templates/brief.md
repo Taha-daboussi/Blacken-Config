@@ -19,5 +19,5 @@ The first section of `plan.md`. It tells the user why the task exists, in simple
 
 ## Words
 
-Each technical or domain word that the plan, the card, or the video uses, one line each, in simple English, with one short example when it helps. Example:
+Each technical or domain word that the plan uses, one line each, in simple English, with one short example when it helps. Example:
 - prices-pool: the name of a background job in Dawn. When a coin has no trades for 30 seconds, it asks Codex if the price of the coin is stuck.

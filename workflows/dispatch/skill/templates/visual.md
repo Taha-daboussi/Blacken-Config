@@ -1,6 +1,6 @@
 # Visual: `visual.json`
 
-The pane writes `visual.json` in the task folder two times: at the plan approval (`"phase": "plan"`) and at step 10 (`"phase": "done"`). `dispatch-visual all visual.json visual/` makes the images and the video. Rules: `references/visuals.md`.
+Only when the user asks for the visuals of a task, the pane writes `visual.json` in the task folder: `"phase": "plan"` before the build, `"phase": "done"` after it. `dispatch-visual --asked all visual.json visual/` makes the images and the video. Rules: `references/visuals.md`.
 
 Write for a reader who knows nothing about the code. Simple English (ASD-STE100). Mark each hard word with `**word**`, and give its meaning in the same line or in "words". Facts only from `plan.md` (the business brief), `report.md`, and the sources. Leave out a key that does not apply.
 

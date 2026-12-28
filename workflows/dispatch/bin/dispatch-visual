@@ -12,11 +12,12 @@ import urllib.request
 from pathlib import Path
 
 USAGE = """dispatch-visual: make the plan and done visuals of a dispatch task from one JSON file.
-  dispatch-visual card     <visual.json> <out.png>   key facts, one image
-  dispatch-visual appendix <visual.json> <out.png>   words, decisions, risks, not doing, sources: one long image
-  dispatch-visual where    <visual.json> <out.png>   UI tasks: today screenshot with numbered boxes, the after picture, notes
-  dispatch-visual video    <visual.json> <out.mp4>   the 6-part video with voice and subtitles
-  dispatch-visual all      <visual.json> <out dir>   each part that the JSON has
+  dispatch-visual --asked card     <visual.json> <out.png>   key facts, one image
+  dispatch-visual --asked appendix <visual.json> <out.png>   words, decisions, risks, not doing, sources: one long image
+  dispatch-visual --asked where    <visual.json> <out.png>   UI tasks: today screenshot with numbered boxes, the after picture, notes
+  dispatch-visual --asked video    <visual.json> <out.mp4>   the 6-part video with voice and subtitles
+  dispatch-visual --asked all      <visual.json> <out dir>   each part that the JSON has
+--asked: required. It means that the user asked for the visuals of this task. Without it nothing is made (exit 3).
 The JSON form is in templates/visual.md of the dispatch skill.
 Needs: chromium or google-chrome, ffmpeg, ffprobe; for the video also uv (it runs piper-tts).
 Env: DISPATCH_VOICE (an .onnx piper voice; default ~/.local/share/dispatch/voices/en_US-ryan-high.onnx, fetched when missing)."""
@@ -315,10 +316,14 @@ def main():
         print(USAGE, file=sys.stderr)
         sys.exit(2)
     ap = argparse.ArgumentParser(usage=USAGE)
+    ap.add_argument("--asked", action="store_true")
     ap.add_argument("what", choices=["card", "appendix", "where", "video", "all"])
     ap.add_argument("json")
     ap.add_argument("out")
     a = ap.parse_args()
+    if not a.asked:
+        print("dispatch-visual: nothing made. The plan and done packs are off: skip this step and send no pack to Telegram. Use --asked only when the user asked for the visuals of this task.", file=sys.stderr)
+        sys.exit(3)
     src = Path(a.json).resolve()
     try:
         v = json.loads(src.read_text())
