@@ -3,6 +3,7 @@ import { h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, hc, notify, nextCommand } from "herdr";
 import { splitInRoot, newTabInRoot } from "./space-root.js";
 import { startVideoWatch, newVideoCount } from "./videos.js";
+import { openDrawing } from "./draw.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -205,6 +206,9 @@ export default class Tabs extends View {
       .child(panelButton("linear", "Linear", "mods/linear/linear.svg"))
       .child(panelButton("github", "GitHub", "mods/github/github.svg"))
       .child(panelButton("videos", videos ? `Videos ${videos}` : "Videos", "mods/videos/video.svg"))
+      .child(h_flex().id("draw-open").h(26).px(8).gap(5).flex_none().items_center().rounded(6)
+        .text_size(12).bg(t.chrome).text_color(t.muted).hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
+        .on_click((_e, cx) => cx.spawn(() => openDrawing())).child(svg("mods/tabs-drop/draw.svg").size(14)).child("Draw"))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs-drop/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs-drop/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/tabs-drop/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
