@@ -558,7 +558,7 @@ export default class DrawBoard extends View {
   }
 
   bar(t) {
-    return h_flex().flex_none().p(3).gap(2).items_center().rounded(9).bg(t.popover).border_1().border_color(t.border).cursor_default()
+    return h_flex().flex_none().max_w_full().flex_wrap().justify_center().p(3).gap(2).items_center().rounded(9).bg(t.popover).border_1().border_color(t.border).cursor_default()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_mouse_down("middle", (_e, cx) => cx.stop_propagation());
   }
 
@@ -601,9 +601,9 @@ export default class DrawBoard extends View {
         .w(Math.max(200, (editing.element?.width ?? 0) * board.zoom + 40)).rounded(6).bg(t.popover).border_1().border_color(t.accent)
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .child(Textarea.new(editing.state).text_size(Math.max(10, editing.size * board.zoom)).line_height(LINE_HEIGHT))))
-      .child(v_flex().absolute().left(0).top(8).w_full().items_center().gap(6).child(tools).child(looks))
+      .child(v_flex().absolute().left(0).top(8).w_full().px(8).items_center().gap(6).child(tools).child(looks))
       .child(div().absolute().left(8).bottom(8).child(view))
-      .when(!board.connected, (el) => el.child(h_flex().absolute().right(8).bottom(8).h(28).px(10).items_center().rounded(8).bg(t.popover).border_1().border_color(t.border)
+      .when(!board.connected, (el) => el.child(h_flex().absolute().left(8).bottom(50).h(28).px(10).items_center().rounded(8).bg(t.popover).border_1().border_color(t.border)
         .text_size(11).text_color(t.muted).child("Connecting to the board…")));
   }
 }
