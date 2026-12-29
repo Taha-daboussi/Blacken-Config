@@ -20,6 +20,8 @@ class Board {
     this.redoStack = [];
     this.selected = new Set();
     this.held = new Set();
+    this.erased = new Set();
+    this.editing = null;
     this.zoom = 1;
     this.pan = { x: 40, y: 40 };
     this.size = { width: 0, height: 0 };
@@ -36,6 +38,7 @@ class Board {
   receive(message) {
     const accept = (el) => {
       if (this.pending.has(el.id)) return;
+      if (message.type === "initial_elements") return this.elements.set(el.id, el);
       const known = this.elements.get(el.id);
       if (known && known.createdAt === el.createdAt && (el.version ?? 0) < (known.version ?? 0)) return;
       this.elements.set(el.id, el);
@@ -49,7 +52,7 @@ class Board {
       if (!message.elements) return this.reload();
       const ids = new Set(message.elements.map((el) => el.id));
       for (const id of [...this.elements.keys()]) if (!ids.has(id)) drop(id);
-      message.elements.forEach(accept);
+      message.elements.forEach((el) => accept(el));
       if (!this.fitted) this.fit();
     } else if (message.type === "element_created" || message.type === "element_updated") accept(message.element);
     else if (message.type === "elements_batch_created") message.elements.forEach(accept);

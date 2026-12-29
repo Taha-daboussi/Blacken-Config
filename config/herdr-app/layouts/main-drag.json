@@ -191,7 +191,7 @@
                           "id": "draw",
                           "type": "block",
                           "content": {
-                            "terminal": "herdr-draw"
+                            "mod": "draw-board"
                           }
                         }
                       ],

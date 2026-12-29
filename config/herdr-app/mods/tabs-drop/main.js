@@ -3,7 +3,6 @@ import { h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, hc, notify, nextCommand } from "herdr";
 import { splitInRoot, newTabInRoot } from "./space-root.js";
 import { startVideoWatch, newVideoCount } from "./videos.js";
-import { syncBoard } from "./draw.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -182,7 +181,6 @@ export default class Tabs extends View {
     const panel = find(root, "panel"), body = find(root, "panel-body");
     const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "timeline", "linear", "github", "videos", "draw"];
     this.syncPanel(space, panel, body, enabled);
-    syncBoard(!!panel && !panel.hidden && body?.active === "draw");
     const videos = newVideoCount();
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
