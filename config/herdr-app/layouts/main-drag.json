@@ -186,6 +186,13 @@
                           "content": {
                             "mod": "videos"
                           }
+                        },
+                        {
+                          "id": "draw",
+                          "type": "block",
+                          "content": {
+                            "terminal": "herdr-draw"
+                          }
                         }
                       ],
                       "active": "files"
