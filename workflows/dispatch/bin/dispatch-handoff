@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+import datetime, glob, json, os, subprocess, sys
+
+USAGE = """dispatch-handoff: give a Claude session its notes back after a compaction (SessionStart hook).
+
+It reads the hook JSON on stdin.
+  every start      in a dispatch task: adds the path of the chat log to <task folder>/transcripts.txt
+  source compact   prints the notes, the path of the chat log and, in a dispatch task, the last step. When the user
+                   wrote or answered after the last write of the notes, it says that the notes are behind.
+
+Dispatch task: the notes are handoff.md of the task folder: DISPATCH_TASK_DIR, else the folder whose transcripts.txt
+holds this chat log (a pane that was resumed after a reboot has no DISPATCH_TASK_DIR).
+Chat outside dispatch: it gets notes only when ~/.config/dispatch/<repo>/local.md has the line "- Chat notes: on".
+The notes are ~/.local/share/dispatch-chats/<repo>-<session id>/handoff.md. In every other chat it prints nothing.
+A sub-agent (agent_id in the hook JSON) gets nothing: the review roles must not see the notes.
+The output stays under the 10,000 characters that Claude Code accepts from a hook. Longer notes are cut on whole lines:
+Decisions first, then Facts, then the newest lines of the rest, with the order to read the full file.
+"""
+CHAT_SWITCH = "- Chat notes: on"
+CHAT_FORMAT = """
+Use these sections:
+- `## Decisions`: each choice of the user, word for word when short, with the date.
+- `## Facts`: `[confirmed / guess] <what you learned> (source: test, user, Slack, docs or code; commit <short sha>)`. Write `confirmed` only when a check, the user, or the code showed it.
+- `## Log`: what worked and the check that showed it, what failed and its cause, and what is still open.
+
+Point to code by path, do not copy it. Keep the file under 80 lines: merge old Log lines, never drop a Decisions line.
+"""
+LIMIT = 9500
+RESERVE = 1500
+PRIORITY = ("decisions", "facts", "rest")
+
+
+def size(text):
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def read(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def data(name):
+    return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), name)
+
+
+def find_task(transcript):
+    task = os.environ.get("DISPATCH_TASK_DIR")
+    if task and os.path.isdir(task):
+        return task
+    root = data("dispatch")
+    found = [p for p in glob.glob(os.path.join(glob.escape(root), "*", "transcripts.txt")) if transcript in read(p).splitlines()]
+    return os.path.dirname(max(found, key=os.path.getmtime)) if found else None
+
+
+def find_chat(cwd, transcript):
+    config = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "dispatch")
+    projects = [os.path.dirname(p) for p in glob.glob(os.path.join(glob.escape(config), "*", "local.md")) if CHAT_SWITCH in read(p).splitlines()]
+    if not projects:
+        return None
+    context = os.path.join(os.path.dirname(os.path.realpath(__file__)), "dispatch-context")
+    index = subprocess.run([context, "--path", "-C", cwd], stdout=subprocess.PIPE, text=True).stdout.strip()
+    project = os.path.dirname(index)
+    if project not in projects:
+        return None
+    session = os.path.splitext(os.path.basename(transcript))[0]
+    return os.path.join(data("dispatch-chats"), f"{os.path.basename(project)}-{session}")
+
+
+def record(task, transcript):
+    path = os.path.join(task, "transcripts.txt")
+    if os.path.exists(path) and transcript in read(path).splitlines():
+        return
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(transcript + "\n")
+
+
+def last_step(task):
+    path = os.path.join(task, "steps.tsv")
+    rows = [r.split("\t") for r in read(path).splitlines() if r.count("\t") >= 2] if os.path.exists(path) else []
+    if not rows:
+        return "none recorded"
+    row = rows[-1]
+    return f"{row[1]}/10 {row[2]}" + (" (waiting for the user)" if row[3:4] == ["1"] else "")
+
+
+def missed(path, transcript):
+    written = os.path.getmtime(path)
+    seen = set()
+    with open(transcript, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if '"kind":"human"' not in line and '"answers":' not in line:
+                continue
+            row = json.loads(line)
+            result = row.get("toolUseResult")
+            typed = (row.get("origin") or {}).get("kind") == "human"
+            answered = isinstance(result, dict) and "answers" in result
+            if row.get("type") != "user" or not (typed or answered):
+                continue
+            if datetime.datetime.fromisoformat(row["timestamp"].replace("Z", "+00:00")).timestamp() > written:
+                seen.add(row["uuid"])
+    return len(seen), datetime.datetime.fromtimestamp(written).strftime("%d %b %H:%M")
+
+
+def group_lines(notes):
+    groups = {name: [] for name in PRIORITY}
+    current = "rest"
+    for line in notes.splitlines():
+        if line.startswith("## "):
+            name = line[3:].strip().lower()
+            current = next((p for p in PRIORITY[:2] if name.startswith(p)), "rest")
+        groups[current].append(line)
+    return groups
+
+
+def newest(lines, budget):
+    if size("\n".join(lines)) <= budget:
+        return lines
+    head = lines[:1] if lines[0].startswith("#") else []
+    left = budget - sum(size(line) + 1 for line in head)
+    kept = []
+    for line in reversed(lines[len(head):]):
+        if size(line) + 1 > left:
+            break
+        kept.insert(0, line)
+        left -= size(line) + 1
+    return head + kept
+
+
+def fit(notes, budget):
+    groups = group_lines(notes)
+    need = {name: size("\n".join(lines)) + 1 if lines else 0 for name, lines in groups.items()}
+    out = []
+    for i, name in enumerate(PRIORITY):
+        if not groups[name]:
+            continue
+        later = sum(min(need[n], RESERVE) for n in PRIORITY[i + 1:])
+        kept = newest(groups[name], budget - later - 1)
+        budget -= size("\n".join(kept)) + 1
+        out += kept
+    return "\n".join(out), len(notes.splitlines()) - len(out)
+
+
+def message(folder, transcript, chat):
+    path = os.path.join(folder, "handoff.md")
+    if chat:
+        where = f"- Notes of this chat: {path}"
+    else:
+        others = [n for n in ("task.md", "expected.md", "plan.md", "steps.tsv", "report.md") if os.path.exists(os.path.join(folder, n))]
+        where = f"- Task folder: {folder} ({', '.join(others) or 'no other files yet'})\n- Last step: {last_step(folder)}"
+    head = f"""# {"Chat" if chat else "Task"} notes, loaded again after a compaction
+
+The summary of the chat can miss details. Where the summary and these notes differ, check which one is right.
+
+{where}
+- Full chat log: {transcript}
+  For an exact error, command or number, search it: `rg -o '.{{0,200}}<text>.{{0,200}}' <log>`. Do not read all of it.
+- Check a line marked `guess`, or a line with an older commit, against the current code before you use it.
+- Keep the notes up to date: after each answer of the user and each result, add 1 to 5 short lines to the file. Write no secrets in it.
+- The user wants these notes. Do not ask before you write them, and do not report each write.
+"""
+    if not os.path.exists(path):
+        start = "from the summary and the chat log, before other work" if chat else "from the template of the dispatch skill"
+        return head + f"\nThere is no {path} yet. Start it now {start}.\n" + (CHAT_FORMAT if chat else "")
+    count, written = missed(path, transcript)
+    if count:
+        head += f"""
+**The notes are behind.** The last write was on {written}. After it, the user wrote or answered {count} time(s). Before other work, add what the user decided, what you learned, and what worked or failed since then. Search the chat log for what the summary misses.
+"""
+    notes = read(path).strip()
+    full = f"{head}\nNotes ({path}):\n\n{notes}\n"
+    if size(full) <= LIMIT:
+        return full
+    warning = f"\nThe notes are too long for this message: 0000 lines are missing here. Read the full file now: {path}\n\n"
+    text, missing = fit(notes, LIMIT - size(head) - size(warning) - 1)
+    return head + warning.replace("0000", str(missing)) + text + "\n"
+
+
+def main():
+    if len(sys.argv) > 1:
+        print(USAGE, file=sys.stderr)
+        return 2
+    event = json.load(sys.stdin)
+    transcript = event.get("transcript_path")
+    if event.get("agent_id") or not transcript:
+        return 0
+    compact = event.get("source") == "compact"
+    folder = find_task(transcript)
+    chat = not folder
+    if folder:
+        record(folder, transcript)
+    elif compact:
+        folder = find_chat(event["cwd"], transcript)
+    if folder and compact:
+        os.makedirs(folder, exist_ok=True)
+        sys.stdout.write(message(folder, transcript, chat))
+    return 0
+
+
+sys.exit(main())

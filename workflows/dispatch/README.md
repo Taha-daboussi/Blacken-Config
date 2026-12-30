@@ -75,6 +75,7 @@ The "Models" section of the `BLACKFILE` of a project can override these values. 
 - `bin/` goes to `~/.local/bin` (symlinks)
   - `dispatch`: makes the worktree and the task folder, picks or makes the tab, and starts `claude` with the prompt
   - `dispatch-step`: records the step of a pane (footer, herdr label or tmux window option, step log, ping on wait); in herdr, at step 9 `manual-test` it moves the pane to the Manual Test tab; an executable `custom/step-gate` next to the BLACKFILE of a repo can refuse a step (exit 3)
+  - `dispatch-handoff`: the SessionStart hook that gives a task pane its `handoff.md`, last step and chat log path back after a compaction, and says when the notes are behind (the user wrote or answered after the last write); it also records the chat log path in `transcripts.txt` of the task folder, and skips sub-agents. For chats outside dispatch, add the line `- Chat notes: on` to `~/.config/dispatch/<repo>/local.md` (one machine, one repo): each chat of that repo then keeps notes in `~/.local/share/dispatch-chats/<repo>-<session id>/handoff.md`, from its first compaction on
   - `dispatch-lane`: records the lane of a task (`lane.json`, the label `dispatch.lane`) and counts the real diff of the branch for look 2 (no model)
   - `dispatch-pick-tab`: picks the tab with room for the next pane of a type (`UI Bugs`, `UI Bugs 2`, ...)
   - `dispatch-title`: sets the pane title of the calling task pane (step 8 adds the PR number)
@@ -188,7 +189,7 @@ To share them between machines, make `~/.config/dispatch` a clone of a private r
 
 1. Install the required tools: `git`, `jq`, `claude`, and a runner: `herdr` with `herdr-app` (it gives `hc`), or `tmux`. `install.sh` stops when one is missing.
 2. Install the optional tools for the steps that use them (`install.sh` lists the missing ones): `gh` (PRs), `python3` (`dispatch-stats`, `dispatch-ui-diff`), ImageMagick (`magick`) and `tesseract` (UI e2e), `browser-harness` (web UI e2e), `uv` and `agent-browser` (web UI e2e with `UI runner: script`), `claude-tg` (the ping), `timeout`, `flock`.
-3. Run `./install.sh`. It links the skill, the agents, the vendored skills, every script of `bin/` (into `DISPATCH_BIN_DIR`, default `~/.local/bin`) and the hook, and adds the `dispatch-context` SessionStart hook to `~/.claude/settings.json` (`--no-hook` skips that). When `~/.config/dispatch/global/CLAUDE.md` or `REVIEW.md` exists, it also links it into `~/.claude/`. It moves an existing file to `~/.local/state/dispatch/install-backup/<time>/` first. On Windows without Developer Mode it makes a junction for each folder, a wrapper script for each script, and a copy for each agent file. To keep every machine on the newest version, see "Sync between machines" in the root README.
+3. Run `./install.sh`. It links the skill, the agents, the vendored skills, every script of `bin/` (into `DISPATCH_BIN_DIR`, default `~/.local/bin`) and the hook, and adds the `dispatch-context` and `dispatch-handoff` SessionStart hooks to `~/.claude/settings.json` (`--no-hook` skips that). When `~/.config/dispatch/global/CLAUDE.md` or `REVIEW.md` exists, it also links it into `~/.claude/`. It moves an existing file to `~/.local/state/dispatch/install-backup/<time>/` first. On Windows without Developer Mode it makes a junction for each folder, a wrapper script for each script, and a copy for each agent file. To keep every machine on the newest version, see "Sync between machines" in the root README.
 4. Add `dispatch-statusline` to your Claude status line command.
 5. Optional: add the dispatcher `SessionStart` hook that `install.sh` prints (herdr only).
 
@@ -196,7 +197,7 @@ For public research and functional guest checks, install [Blood Browser](https:/
 
 For a repeatable desktop guest flow, add `def check_guest(page)` to the task's `ui-steps.py`. It asserts the expected final state. The normal `after` run checks that flow in Blood first. To check a fix without collecting screenshots or OCR, add `--functional`. A missing or incompatible Blood Browser falls back to Chromium. A failed assertion or blocked write stops the run. See [guest checks](skill/references/e2e-ui.md#guest-checks) for the limits and evidence.
 
-To test with an isolated fixture, run `python3 -B -m unittest discover -s tests -v` in `workflows/dispatch`. This needs uv, Playwright, Blood Browser, Chromium and Tesseract. On Windows keep Docker Desktop running with the image below.
+To test with an isolated fixture, run `python3 -B -m unittest discover -s tests -v` in `workflows/dispatch`. This needs uv, Playwright, Blood Browser, Chromium and Tesseract. `python3 -B -m unittest tests.test_handoff` needs only git, jq and Python. On Windows keep Docker Desktop running with the image below.
 
 Register the five public research tools once per Claude Code profile. On Linux and macOS run:
 
