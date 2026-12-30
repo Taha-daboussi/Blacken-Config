@@ -24,6 +24,10 @@ def answered(uuid, seconds):
     return {"type": "user", "uuid": uuid, "timestamp": stamp(seconds), "toolUseResult": {"answers": {"Which?": "A"}}, "message": {"role": "user", "content": []}}
 
 
+def queued(uuid, seconds, kind="human"):
+    return {"type": "attachment", "uuid": uuid, "timestamp": stamp(seconds), "attachment": {"type": "queued_command", "prompt": "hello", "origin": {"kind": kind}}}
+
+
 class Handoff(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -86,6 +90,14 @@ class Handoff(unittest.TestCase):
         out = self.hook()
         self.assertIn("The notes are behind", out)
         self.assertIn("wrote or answered 2 time(s)", out)
+
+    def test_a_message_typed_while_the_agent_works_makes_the_notes_behind(self):
+        (self.task / "handoff.md").write_text(NOTES)
+        before = [queued("a", -60), queued("b", 60, "task-notification"), queued("c", 60, "peer")]
+        self.write_log(*before)
+        self.assertNotIn("The notes are behind", self.hook())
+        self.write_log(*before, queued("d", 60), typed("e", 60))
+        self.assertIn("wrote or answered 2 time(s)", self.hook())
 
     def test_sub_agent_gets_nothing(self):
         (self.task / "handoff.md").write_text(NOTES)
