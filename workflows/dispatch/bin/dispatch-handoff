@@ -83,6 +83,15 @@ def last_step(task):
     return f"{row[1]}/10 {row[2]}" + (" (waiting for the user)" if row[3:4] == ["1"] else "")
 
 
+def from_user(row):
+    if row.get("type") == "attachment":
+        queued = row["attachment"]
+        return queued.get("type") == "queued_command" and (queued.get("origin") or {}).get("kind") == "human"
+    result = row.get("toolUseResult")
+    answered = isinstance(result, dict) and "answers" in result
+    return row.get("type") == "user" and (answered or (row.get("origin") or {}).get("kind") == "human")
+
+
 def missed(path, transcript):
     written = os.path.getmtime(path)
     seen = set()
@@ -91,12 +100,7 @@ def missed(path, transcript):
             if '"kind":"human"' not in line and '"answers":' not in line:
                 continue
             row = json.loads(line)
-            result = row.get("toolUseResult")
-            typed = (row.get("origin") or {}).get("kind") == "human"
-            answered = isinstance(result, dict) and "answers" in result
-            if row.get("type") != "user" or not (typed or answered):
-                continue
-            if datetime.datetime.fromisoformat(row["timestamp"].replace("Z", "+00:00")).timestamp() > written:
+            if from_user(row) and datetime.datetime.fromisoformat(row["timestamp"].replace("Z", "+00:00")).timestamp() > written:
                 seen.add(row["uuid"])
     return len(seen), datetime.datetime.fromtimestamp(written).strftime("%d %b %H:%M")
 
