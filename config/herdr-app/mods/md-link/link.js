@@ -1,6 +1,7 @@
 import { exec, readTextFile, writeTextFile, run, home } from "herdr";
 
 const LINE_SUFFIX = /(:\d+(:\d+|-\d+)?|#L\d+(-L?\d+)?)$/;
+const TRAILING_PUNCTUATION = /[.,:;!?)\]}>'"`]+$/;
 const ABSOLUTE = /^([A-Za-z]:)?\//;
 
 function normalize(path) {
@@ -14,9 +15,10 @@ function normalize(path) {
 
 async function absolutePath(link, source) {
   if (link.path) return link.path;
-  const path = link.raw.startsWith("file:")
-    ? decodeURIComponent(link.raw.replace(/^file:\/\/[^/]*/, ""))
-    : link.raw.replace(LINE_SUFFIX, "");
+  const raw = link.raw.replace(TRAILING_PUNCTUATION, "");
+  const path = raw.startsWith("file:")
+    ? decodeURIComponent(raw.replace(/^file:\/\/[^/]*/, ""))
+    : raw.replace(LINE_SUFFIX, "");
   if (path.startsWith("~/")) {
     const env = await exec("printenv", ["HOME"], { on: source.machine });
     return env.stdout.trim() + path.slice(1);
