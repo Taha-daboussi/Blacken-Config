@@ -2,6 +2,7 @@ import { View, div, svg, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex, Textarea, TextareaState } from "gpui-base";
 import { props, settings, theme } from "herdr";
 import { boardOf } from "./store.js";
+import PlanPanel from "./plan/panel.js";
 import { bounds, contains, hits, isFilled, isLinear, isPath, middleOf, pointsOf, rawBounds, resized, shapesOf, simplify, union } from "./geometry.js";
 
 const DEFAULT_URL = "http://127.0.0.1:3777";
@@ -163,6 +164,7 @@ export default class DrawBoard extends View {
     this.style = { strokeColor: STROKES[0], backgroundColor: "transparent", strokeWidth: 2 };
     this.handle = cx.focus_handle();
     this.stage = cx.new(Stage, { url: this.url });
+    this.panel = cx.new(PlanPanel, { url: this.url, dir: props()?.plans });
     this.cx = cx;
     this.board.listeners.clear();
     this.board.listeners.add((what) => this.redraw(what));
@@ -173,6 +175,7 @@ export default class DrawBoard extends View {
     const { scene, moving, live } = this.board.views ?? {};
     const targets = what === "scene" ? [scene, moving, live, this.stage] : what === "live" ? [live] : [this.stage];
     for (const target of targets) if (target) this.cx.notify(target);
+    if (what !== "pan") this.cx.notify(this.panel);
     if (what === "scene") this.cx.notify();
   }
 
@@ -503,6 +506,7 @@ export default class DrawBoard extends View {
       cx.stop_propagation();
       return this.finishText();
     }
+    if (board.typing) return;
     const { control, platform, shift, alt } = event.modifiers, command = control || platform, { key } = event;
     if (alt) return;
     if (command) {
@@ -603,6 +607,7 @@ export default class DrawBoard extends View {
         .child(Textarea.new(editing.state).text_size(Math.max(10, editing.size * board.zoom)).line_height(LINE_HEIGHT))))
       .child(v_flex().absolute().left(0).top(8).w_full().px(8).items_center().gap(6).child(tools).child(looks))
       .child(div().absolute().left(8).bottom(8).child(view))
+      .child(this.panel)
       .when(!board.connected, (el) => el.child(h_flex().absolute().left(8).bottom(50).h(28).px(10).items_center().rounded(8).bg(t.popover).border_1().border_color(t.border)
         .text_size(11).text_color(t.muted).child("Connecting to the board…")));
   }
