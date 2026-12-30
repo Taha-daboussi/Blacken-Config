@@ -14,7 +14,7 @@ add_hook=1
 for a in "$@"; do
   case $a in
     --no-hook) add_hook= ;;
-    -h|--help) echo "install.sh [--no-hook]: link the dispatch skill, agents and scripts into $bin (DISPATCH_BIN_DIR) and $cfg; --no-hook does not add the dispatch-context SessionStart hook to $settings"; exit 0 ;;
+    -h|--help) echo "install.sh [--no-hook]: link the dispatch skill, agents and scripts into $bin (DISPATCH_BIN_DIR) and $cfg; --no-hook does not add the dispatch-context and dispatch-handoff SessionStart hooks to $settings"; exit 0 ;;
     *) echo "install.sh: unknown argument $a" >&2; exit 2 ;;
   esac
 done
@@ -116,26 +116,34 @@ else
   echo "runner: tmux (herdr-app is not installed). Each task opens a window in the tmux session \"dispatch\": tmux attach -t dispatch"
 fi
 
-hook_cmd='"$HOME/.local/bin/dispatch-context"'
-if [ -e "$settings" ] && jq -e '[.hooks.SessionStart[]?.hooks[]?.command // empty] | any(test("dispatch-context"))' "$settings" >/dev/null; then
-  :
-elif [ -n "$add_hook" ]; then
-  if [ -e "$settings" ]; then
-    mkdir -p "$backups"
-    cp "$settings" "$backups/settings.json"
-  else
+session_hook() {
+  local name=$1 with=$2 without=$3 cmd tmp
+  cmd=$bin/$name
+  case $cmd in "$HOME"/*) cmd="\$HOME${cmd#"$HOME"}" ;; esac
+  cmd="\"$cmd\""
+  if [ -e "$settings" ] && jq -e --arg n "$name" '[.hooks.SessionStart[]?.hooks[]?.command // empty] | any(contains($n))' "$settings" >/dev/null; then
+    return 0
+  fi
+  if [ -z "$add_hook" ]; then
+    echo "hook: not added (--no-hook). Without the $name SessionStart hook, $without"
+    return 0
+  fi
+  if [ ! -e "$settings" ]; then
     mkdir -p "$(dirname "$settings")"
     echo '{}' >"$settings"
+  elif [ ! -e "$backups/settings.json" ]; then
+    mkdir -p "$backups"
+    cp "$settings" "$backups/settings.json"
   fi
   tmp=$(mktemp)
-  jq --arg c "$hook_cmd" '.hooks.SessionStart = ((.hooks.SessionStart // []) + [{hooks: [{type: "command", command: $c, timeout: 10}]}])' "$settings" >"$tmp"
+  jq --arg c "$cmd" '.hooks.SessionStart = ((.hooks.SessionStart // []) + [{hooks: [{type: "command", command: $c, timeout: 10}]}])' "$settings" >"$tmp"
   jq -e '.hooks.SessionStart' "$tmp" >/dev/null
   cat "$tmp" >"$settings"
   rm "$tmp"
-  echo "hook: added the dispatch-context SessionStart hook to $settings$([ -e "$backups/settings.json" ] && echo " (backup: $backups/settings.json)"). Each session of a repo now loads its BLACKFILE index."
-else
-  echo "hook: not added (--no-hook). Without the dispatch-context SessionStart hook, sessions outside dispatch do not load the BLACKFILE index."
-fi
+  echo "hook: added the $name SessionStart hook to $settings$([ -e "$backups/settings.json" ] && echo " (backup: $backups/settings.json)"). $with"
+}
+session_hook dispatch-context "Each session of a repo now loads its BLACKFILE index." "sessions outside dispatch do not load the BLACKFILE index."
+session_hook dispatch-handoff "Each task pane now gets its handoff.md back after a compaction." "a task pane does not get its handoff.md back after a compaction."
 
 if ! jq -e '[.hooks.SessionStart[]?.hooks[]?.command] | any(test("dispatch-main.sh"))' "$settings" >/dev/null 2>&1; then
   echo "Optional: to make each herdr session a dispatcher, add this SessionStart hook to ~/.claude/settings.json:"
