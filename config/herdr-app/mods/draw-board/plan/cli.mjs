@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { approvalText, build, diff, lint, reviewText } from "./model.mjs";
+import { approvalText, build, closedText, diff, lint, reviewText } from "./model.mjs";
 
 const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
@@ -122,7 +122,7 @@ async function open(file) {
   const state = {
     id: plan.id, title: plan.title, version, status: "review", terminal, planFile, origin, plan, changes,
     targets: built.targets, baseline: unsent ? before.baseline : others.map((el) => el.id), comments: unsent ? before.comments : [],
-    answers: Object.fromEntries((plan.decisions ?? []).filter((d) => d.options.includes(before?.answers?.[d.id])).map((d) => [d.id, before.answers[d.id]])),
+    answers: Object.fromEntries((plan.decisions ?? []).filter((d) => !changes.changed.includes(`decision:${d.id}`) && d.options.includes(before?.answers?.[d.id])).map((d) => [d.id, before.answers[d.id]])),
   };
   await save(state);
   await mkdir(join(dir, plan.id), { recursive: true });
@@ -189,10 +189,14 @@ async function deliver(terminal, message) {
   await run("hc", ["send", terminal, message]);
 }
 
+async function drawnSinceOpen(state) {
+  const baseline = new Set(state.baseline), mine = new Set(Object.keys(state.targets));
+  return (await elements()).filter((el) => !baseline.has(el.id) && !boundTo(el, mine) && !planPart(el));
+}
+
 async function send() {
   const state = await inReview(flags.plan);
-  const baseline = new Set(state.baseline), mine = new Set(Object.keys(state.targets));
-  const drawn = (await elements()).filter((el) => !baseline.has(el.id) && !boundTo(el, mine) && !planPart(el));
+  const drawn = await drawnSinceOpen(state);
   const answered = Object.keys(state.answers).length;
   if (!state.comments.length && !answered && !drawn.length) throw new Failure("nothing to send: add a comment, answer a decision, or draw on the board");
   const review = join(dir, state.id, `review-v${state.version}.md`);
@@ -208,7 +212,7 @@ async function approve() {
   const open = (state.plan.decisions ?? []).filter((d) => !state.answers[d.id]);
   if (open.length) throw new Failure(`answer these decisions first: ${open.map((d) => d.question).join(" / ")}`);
   if (state.comments.length) throw new Failure("you have comments that are not sent: send the review, or remove them");
-  await deliver(state.terminal, approvalText(state));
+  await deliver(state.terminal, approvalText(state, await drawnSinceOpen(state)));
   state.status = "approved";
   await save(state);
   return summary(state);
@@ -216,8 +220,17 @@ async function approve() {
 
 async function close() {
   const state = await existing(flags.plan);
+  const waiting = state.status === "review" || state.status === "sent";
   state.status = "closed";
   await save(state);
+  if (waiting) {
+    try {
+      await deliver(state.terminal, closedText(state));
+    } catch (error) {
+      if (!(error instanceof Failure)) throw error;
+      throw new Failure(`the plan is closed, but the agent was not told. ${error.message}`);
+    }
+  }
   return summary(state);
 }
 

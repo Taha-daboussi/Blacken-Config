@@ -235,6 +235,8 @@ export function build(plan, { version, origin, changes }) {
 
 const quote = (text) => String(text).replace(/\n/g, "\n   ");
 
+const drawnLines = (drawn) => drawn.map((el) => `- ${el.type} ${el.id} at (${Math.round(el.x)}, ${Math.round(el.y)})${el.text ? `: ${quote(el.text)}` : ""}`);
+
 export function reviewText(state, drawn) {
   const out = [`# Review of "${state.title}" (v${state.version})`, "", `Plan file: ${state.planFile}`];
   const answered = (state.plan.decisions ?? []).filter((d) => state.answers[d.id]);
@@ -245,7 +247,7 @@ export function reviewText(state, drawn) {
   }
   if (drawn.length) {
     out.push("", "## Drawn on the board", "", "These elements appeared on the board after the plan opened. Run `herdr-draw describe` and `herdr-draw screenshot` to see them.", "",
-      ...drawn.map((el) => `- ${el.type} ${el.id} at (${Math.round(el.x)}, ${Math.round(el.y)})${el.text ? `: ${quote(el.text)}` : ""}`));
+      ...drawnLines(drawn));
   }
   out.push("", "## What to do", "",
     "1. Do not implement yet.",
@@ -254,7 +256,13 @@ export function reviewText(state, drawn) {
   return out.join("\n");
 }
 
-export function approvalText(state) {
+export function approvalText(state, drawn) {
   const answers = (state.plan.decisions ?? []).map((d) => `${d.id} = ${state.answers[d.id]}`);
-  return `Plan "${state.title}" v${state.version} (${state.planFile}) is approved.${answers.length ? ` Decisions: ${answers.join("; ")}.` : ""} Go ahead and implement it, step by step.`;
+  const approved = `Plan "${state.title}" v${state.version} (${state.planFile}) is approved.${answers.length ? ` Decisions: ${answers.join("; ")}.` : ""} Go ahead and implement it, step by step.`;
+  if (!drawn.length) return approved;
+  return [approved, "", "These elements appeared on the board after the plan opened. Run `herdr-draw describe` and `herdr-draw screenshot` before you start.", "", ...drawnLines(drawn)].join("\n");
+}
+
+export function closedText(state) {
+  return `The user closed plan "${state.title}" v${state.version} without a review. Do not implement it. Ask the user in the chat what to do next.`;
 }

@@ -148,7 +148,7 @@ export default class PlanPanel extends View {
         .child(div().flex_1().text_size(11).text_color(t.muted).child("PLAN"))
         .when(this.plans.length > 1, (el) => el.child(div().id("plan-next").cursor_pointer().text_color(t.muted).tooltip("Next plan")
           .on_click((_e, cx) => this.next(cx)).child(`${this.index() + 1} of ${this.plans.length} ›`)))
-        .child(div().id("plan-close").px(4).cursor_pointer().text_color(t.muted).tooltip("Close this plan. The drawing stays on the board.")
+        .child(div().id("plan-close").px(4).cursor_pointer().text_color(t.muted).tooltip("Close this plan and tell the agent. The drawing stays on the board.")
           .on_click((_e, cx) => this.act(cx, ["close"])).child("×"))
         .child(div().id("plan-fold").px(4).cursor_pointer().text_color(t.muted).tooltip(this.folded ? "Show the review" : "Hide the review")
           .on_click((_e, cx) => { toggle(); cx.notify(); }).child(this.folded ? "▸" : "▾")))

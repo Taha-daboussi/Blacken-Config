@@ -37,7 +37,7 @@ Example `plan.json`:
 - `kind`: `service`, `store`, `queue`, `person`, `external`.
 - `status`: `new`, `changed`, `removed`.
 - A view holds 12 nodes at most. Each arrow needs a label.
-- Keep the ids between versions. The next `open` marks what changed.
+- Keep the ids between versions. The next `open` marks what changed. An answer is dropped when its question or options change.
 
 ## Your side
 
@@ -45,7 +45,8 @@ The Draw panel shows a Plan card:
 
 1. Pick an option for each decision.
 2. Select a shape and type a comment, then press Enter. With no selection, the comment is on the whole plan. You can also draw on the board.
-3. **Send review** writes `review-vN.md` and tells the agent to read it. **Approve plan** tells the agent to start.
+3. **Send review** writes `review-vN.md` and tells the agent to read it. **Approve plan** tells the agent to start, and lists what you drew after the plan opened.
+4. **×** closes the plan and tells the agent not to implement it.
 
 Nothing is sent when the terminal ended, has no agent, or has an agent that waits for an answer.
 

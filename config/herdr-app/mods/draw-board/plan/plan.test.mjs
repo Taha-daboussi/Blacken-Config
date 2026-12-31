@@ -158,3 +158,54 @@ test("an action with an older version number changes and sends nothing", async (
   assert.deepEqual([unchanged.status, unchanged.answers, unchanged.comments], ["review", { ttl: "7 days" }, []]);
   assert.equal((await node(["--plan", "demo", "--version", "2", "approve"])).code, 0);
 });
+
+test("approve names what was drawn after the plan opened", async () => {
+  await node(["--terminal", "t1", "open", planFile]);
+  await node(["--plan", "demo", "answer", "--", "ttl", "7 days"]);
+  scene = [{ id: "u1", type: "text", x: 1, y: 2, text: "use a queue" }];
+  assert.equal((await node(["--plan", "demo", "approve"])).code, 0);
+  assert.match(await sent(), /is approved\.[\s\S]*appeared on the board[\s\S]*text u1 at \(1, 2\): use a queue/);
+});
+
+for (const [name, change] of [
+  ["question", (next) => { next.decisions[0].question = "How long for guests?"; }],
+  ["options", (next) => { next.decisions[0].options.push("30 days"); }],
+]) {
+  test(`an answer is dropped when the ${name} of its decision changes`, async () => {
+    await node(["--terminal", "t1", "open", planFile]);
+    await node(["--plan", "demo", "answer", "--", "ttl", "7 days"]);
+    await node(["--terminal", "t1", "open", planFile]);
+    assert.deepEqual((await state()).answers, { ttl: "7 days" });
+    const next = plan();
+    change(next);
+    await writeFile(planFile, JSON.stringify(next));
+    await node(["--terminal", "t1", "open", planFile]);
+    assert.deepEqual((await state()).answers, {});
+  });
+}
+
+test("close tells the waiting agent", async () => {
+  await node(["--terminal", "t1", "open", planFile]);
+  assert.equal((await node(["--plan", "demo", "close"])).code, 0);
+  assert.match(await sent(), /closed plan "Demo plan" v1 without a review/);
+  assert.equal((await state()).status, "closed");
+});
+
+test("close still closes, and says so, when the agent cannot be told", async () => {
+  await node(["--terminal", "t1", "open", planFile]);
+  await terminal({ state: "finished", status: null });
+  const result = await node(["--plan", "demo", "close"]);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /the plan is closed, but the agent was not told[\s\S]*the terminal ended/);
+  assert.equal((await state()).status, "closed");
+  assert.equal(await sent(), "");
+});
+
+test("close sends nothing for an approved plan", async () => {
+  await node(["--terminal", "t1", "open", planFile]);
+  await node(["--plan", "demo", "answer", "--", "ttl", "7 days"]);
+  await node(["--plan", "demo", "approve"]);
+  const before = await sent();
+  assert.equal((await node(["--plan", "demo", "close"])).code, 0);
+  assert.equal(await sent(), before);
+});
