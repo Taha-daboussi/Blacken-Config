@@ -143,3 +143,18 @@ test("a new open before the send keeps unsent comments and drawings", async () =
   await node(["--terminal", "t1", "open", planFile]);
   assert.equal((await state()).comments.length, 0);
 });
+
+test("an action with an older version number changes and sends nothing", async () => {
+  await node(["--terminal", "t1", "open", planFile]);
+  await node(["--terminal", "t1", "open", planFile]);
+  await node(["--plan", "demo", "answer", "--", "ttl", "7 days"]);
+  for (const args of [["approve"], ["send"], ["comment", "--", "old"], ["answer", "--", "ttl", "1 day"], ["close"]]) {
+    const result = await node(["--plan", "demo", "--version", "1", ...args]);
+    assert.equal(result.code, 1, args[0]);
+    assert.match(result.stderr, /is now v2, you saw v1/, args[0]);
+  }
+  assert.equal(await sent(), "");
+  const unchanged = await state();
+  assert.deepEqual([unchanged.status, unchanged.answers, unchanged.comments], ["review", { ttl: "7 days" }, []]);
+  assert.equal((await node(["--plan", "demo", "--version", "2", "approve"])).code, 0);
+});

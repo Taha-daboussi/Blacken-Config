@@ -9,7 +9,7 @@ import { approvalText, build, diff, lint, reviewText } from "./model.mjs";
 
 const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
-  options: { dir: { type: "string" }, url: { type: "string" }, terminal: { type: "string" }, plan: { type: "string" }, target: { type: "string" } },
+  options: { dir: { type: "string" }, url: { type: "string" }, terminal: { type: "string" }, plan: { type: "string" }, version: { type: "string" }, target: { type: "string" } },
 });
 
 const app = join(homedir(), ".local/share/herdr-draw");
@@ -59,6 +59,7 @@ async function load(id) {
 async function existing(id) {
   const state = await load(id);
   if (!state) throw new Failure(`there is no plan "${id}"`);
+  if (flags.version && Number(flags.version) !== state.version) throw new Failure(`plan "${id}" is now v${state.version}, you saw v${flags.version}. Read v${state.version} first.`);
   return state;
 }
 

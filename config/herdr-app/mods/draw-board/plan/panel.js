@@ -81,9 +81,9 @@ export default class PlanPanel extends View {
     this.busy = true;
     cx.notify();
     cx.spawn(async (task) => {
-      const flags = ["--plan", plan.id, "--url", this.url, ...(this.custom ? ["--dir", this.custom] : [])];
+      const flags = ["--plan", plan.id, "--version", String(plan.version), "--url", this.url, ...(this.custom ? ["--dir", this.custom] : [])];
       try {
-        const result = await exec("node", [`${appHome()}/mods/draw-board/plan/cli.mjs`, ...flags, ...args]);
+        const result = await exec("node", [`${appHome()}/mods/draw-board/plan/cli.mjs`, ...flags, ...args], { timeout: 600000 });
         if (result.code !== 0) notify({ title: "Plan review", body: result.stderr.trim().slice(0, 400), level: "error" });
         else done?.();
       } catch (error) {
