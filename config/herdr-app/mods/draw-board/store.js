@@ -1,6 +1,6 @@
 import { WebSocket } from "websocket";
 import { exec, home, notify } from "herdr";
-import { bounds, union } from "./geometry.js";
+import { bounds, frame, framed, union } from "./geometry.js";
 
 const boards = new Map();
 export const boardOf = (url) => {
@@ -28,6 +28,7 @@ class Board {
     this.live = null;
     this.connected = false;
     this.fitted = false;
+    this.wanted = null;
     this.listeners = new Set();
   }
 
@@ -53,7 +54,7 @@ class Board {
       const ids = new Set(message.elements.map((el) => el.id));
       for (const id of [...this.elements.keys()]) if (!ids.has(id)) drop(id);
       message.elements.forEach((el) => accept(el));
-      if (!this.fitted) this.fit();
+      this.settle();
     } else if (message.type === "element_created" || message.type === "element_updated") accept(message.element);
     else if (message.type === "elements_batch_created") message.elements.forEach(accept);
     else if (message.type === "element_deleted") drop(message.elementId);
@@ -79,11 +80,26 @@ class Board {
     await this.request("POST", "/api/viewport/result", { requestId: message.requestId, success: true });
   }
 
+  settle() {
+    if (this.wanted) this.fit(this.wanted);
+    if (!this.fitted && this.elements.size) this.fit();
+  }
+
   fit(ids = null) {
-    const area = union(this.list().filter((el) => !ids || ids.includes(el.id)).map(bounds));
-    const { height } = this.size, width = this.size.width - (this.inset ?? 0);
-    if (width <= 0 || !height) return;
+    const plan = !!ids?.every((id) => id.startsWith("plan-"));
+    const area = union(this.list().filter((el) => !ids || ids.includes(el.id)).map(plan ? framed : bounds));
+    const height = this.size.height - (this.under ?? 0), width = this.size.width - (this.inset ?? 0);
+    const ready = width > 0 && this.size.height > 0 && (!plan || !!area);
+    if (ids) this.wanted = plan && !ready ? ids : null;
+    if (!ready) return;
+    if (!ids) this.wanted = null;
     this.fitted = true;
+    if (plan) {
+      const view = frame(area, width);
+      this.zoom = view.zoom;
+      this.pan = view.pan;
+      return;
+    }
     if (!area) { this.zoom = 1; this.pan = { x: 40, y: 40 }; return; }
     this.zoom = Math.max(0.1, Math.min(1, (width - 60) / Math.max(1, area.w), (height - 170) / Math.max(1, area.h)));
     this.pan = { x: width / 2 - (area.x + area.w / 2) * this.zoom, y: (height + 60) / 2 - (area.y + area.h / 2) * this.zoom };

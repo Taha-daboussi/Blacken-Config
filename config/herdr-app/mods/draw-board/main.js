@@ -588,7 +588,10 @@ export default class DrawBoard extends View {
     return div().id("draw-board").relative().size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).track_focus(this.handle)
       .on_size_change((size) => {
         board.size = size;
-        if (!board.fitted && board.elements.size) { board.fit(); this.redraw("scene"); }
+        const { fitted, wanted } = board;
+        board.settle();
+        if (board.fitted !== fitted || board.wanted !== wanted) this.redraw("scene");
+        else this.cx.notify(this.panel);
       })
       .on_key_down((e, cx) => this.key(e, cx))
       .on_key_up((e) => { if (e.key === "space") this.space = false; })

@@ -5,6 +5,7 @@ import * as fs from "fs/promises";
 import { boardOf } from "../store.js";
 
 const WIDTH = 300;
+const NARROW = 800;
 
 export default class PlanPanel extends View {
   init(given, cx) {
@@ -50,8 +51,21 @@ export default class PlanPanel extends View {
     }
     this.seen = seen;
     this.plans = found;
-    this.board.inset = found.length && !this.folded ? WIDTH + 16 : 0;
+    this.reserve();
+    if (fresh?.status === "review") {
+      this.board.fit(Object.keys(fresh.targets));
+      this.board.changed();
+    }
     cx.notify();
+  }
+
+  sheet() { return Math.max(220, Math.round(this.board.size.height * 0.45)); }
+
+  reserve() {
+    const open = this.plans.length > 0 && !this.folded, low = this.board.size.width < NARROW;
+    this.board.inset = open && !low ? WIDTH + 16 : 0;
+    this.board.under = open && low ? this.sheet() + 50 : 0;
+    return low;
   }
 
   index() { return Math.max(0, this.plans.findIndex((p) => p.id === this.current)); }
@@ -104,10 +118,11 @@ export default class PlanPanel extends View {
 
   chip(t, id, text, active, act, solid = false) {
     return h_flex().id(id).px(9).py(4).rounded(7).border_1().cursor_pointer()
+      .max_w_full().min_w_0()
       .border_color(active || solid ? t.accent : t.border)
       .bg(solid ? t.solid : active ? t.selected : t.popover)
       .text_color(solid ? t.solid_foreground : t.foreground)
-      .opacity(this.busy ? 0.5 : 1).hover((s) => s.opacity(0.85)).on_click((_e, cx) => act(cx)).child(text);
+      .opacity(this.busy ? 0.5 : 1).hover((s) => s.opacity(0.85)).on_click((_e, cx) => act(cx)).child(div().min_w_0().child(text));
   }
 
   body(t, plan) {
@@ -139,9 +154,14 @@ export default class PlanPanel extends View {
     const t = theme(), plan = this.plan();
     if (!plan || this.folded || plan.status !== "review") this.board.typing = false;
     if (!plan) return div();
-    const toggle = () => { this.folded = !this.folded; this.board.inset = this.folded ? 0 : WIDTH + 16; };
+    const low = this.reserve();
+    const toggle = () => { this.folded = !this.folded; this.reserve(); };
     const stop = (_e, cx) => cx.stop_propagation();
-    return v_flex().id("plan-review").absolute().right(8).top(92).w(this.folded ? 130 : WIDTH).p(10).gap(4).rounded(10)
+    const tall = low ? this.sheet() - 40 : Math.max(160, this.board.size.height - 160);
+    return v_flex().id("plan-review").absolute().right(8).p(10).gap(4).rounded(10)
+      .when(!low, (el) => el.top(92).w(this.folded ? 130 : WIDTH))
+      .when(low && this.folded, (el) => el.bottom(8).w(112))
+      .when(low && !this.folded, (el) => el.left(8).bottom(50))
       .bg(t.popover).border_1().border_color(t.border).text_size(12).text_color(t.foreground).cursor_default()
       .on_mouse_down("left", stop).on_mouse_down("middle", stop).on_scroll_wheel(stop)
       .child(h_flex().items_center().gap(6)
@@ -152,6 +172,6 @@ export default class PlanPanel extends View {
           .on_click((_e, cx) => this.act(cx, ["close"])).child("×"))
         .child(div().id("plan-fold").px(4).cursor_pointer().text_color(t.muted).tooltip(this.folded ? "Show the review" : "Hide the review")
           .on_click((_e, cx) => { toggle(); cx.notify(); }).child(this.folded ? "▸" : "▾")))
-      .when(!this.folded, (el) => el.child(div().id("plan-body").max_h(Math.max(160, this.board.size.height - 160)).overflow_y_scroll().child(this.body(t, plan))));
+      .when(!this.folded, (el) => el.child(div().id("plan-body").max_h(tall).overflow_y_scroll().child(this.body(t, plan))));
   }
 }
