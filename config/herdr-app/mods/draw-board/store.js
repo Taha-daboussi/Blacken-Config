@@ -81,8 +81,8 @@ class Board {
 
   fit(ids = null) {
     const area = union(this.list().filter((el) => !ids || ids.includes(el.id)).map(bounds));
-    const { width, height } = this.size;
-    if (!width || !height) return;
+    const { height } = this.size, width = this.size.width - (this.inset ?? 0);
+    if (width <= 0 || !height) return;
     this.fitted = true;
     if (!area) { this.zoom = 1; this.pan = { x: 40, y: 40 }; return; }
     this.zoom = Math.max(0.1, Math.min(1, (width - 60) / Math.max(1, area.w), (height - 170) / Math.max(1, area.h)));
