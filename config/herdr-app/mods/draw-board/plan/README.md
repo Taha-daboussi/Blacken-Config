@@ -41,7 +41,7 @@ Example `plan.json`:
 
 ## Your side
 
-The Draw panel shows a Plan card:
+The Draw panel shows a Plan card. In a panel narrower than 800 px the card is at the bottom, else on the right. A new plan opens at its top, zoomed to at least 60%. Fold the card to see more of the drawing.
 
 1. Pick an option for each decision.
 2. Select a shape and type a comment, then press Enter. With no selection, the comment is on the whole plan. You can also draw on the board.
@@ -55,5 +55,5 @@ Nothing is sent when the terminal ended, has no agent, or has an agent that wait
 Plans are saved in `~/.local/share/herdr-draw/plans/<id>/`.
 
 ```sh
-node --test plan/plan.test.mjs
+node --test plan/plan.test.mjs store.test.mjs
 ```

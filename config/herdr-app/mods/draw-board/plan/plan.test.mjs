@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { frame, framed } from "../geometry.js";
 import { build, diff, lint, ranks, reviewText } from "./model.mjs";
 
 const cli = fileURLToPath(new URL("./cli.mjs", import.meta.url));
@@ -38,6 +39,75 @@ test("ranks puts each node after its source and survives a cycle", () => {
   const nodes = [{ id: "a" }, { id: "b" }, { id: "c" }];
   const rank = ranks(nodes, [{ from: "a", to: "b" }, { from: "b", to: "c" }, { from: "c", to: "a" }, { from: "a", to: "c" }]);
   assert.deepEqual([rank.get("a"), rank.get("b"), rank.get("c")], [0, 1, 2]);
+});
+
+const flow = () => ({
+  ...plan(),
+  views: [{
+    id: "flow", title: "The server checks each link",
+    nodes: ["you", "command", "reader", "handler", "secret", "reports"].map((id) => ({ id, label: `${id} box` })),
+    edges: [["you", "command"], ["command", "reader"], ["reader", "handler"], ["handler", "secret"], ["handler", "reports"], ["command", "secret"], ["handler", "you"]]
+      .map(([from, to]) => ({ from, to, label: "signs it" })),
+  }],
+});
+
+const built = (value) => build(value, { version: 1, origin: [100, 50], changes: { changed: [], removed: [] } }).elements;
+
+const crosses = ([ax, ay], [bx, by], box) => {
+  for (let i = 0; i <= 200; i++) {
+    const x = ax + ((bx - ax) * i) / 200, y = ay + ((by - ay) * i) / 200;
+    if (x > box.x && x < box.x + box.width && y > box.y && y < box.y + box.height) return true;
+  }
+  return false;
+};
+
+test("build draws the flow top to bottom in a narrow column", () => {
+  const elements = built(flow());
+  const node = (id) => elements.find((el) => el.id === `plan-demo-flow-n-${id}`);
+  assert.ok(node("command").y > node("you").y + node("you").height);
+  assert.ok(node("handler").y > node("reader").y + node("reader").height);
+  const boxes = elements.filter((el) => el.type !== "arrow");
+  const span = Math.max(...boxes.map((el) => el.x + el.width)) - Math.min(...boxes.map((el) => el.x));
+  assert.ok(span <= 520, `the drawing is ${span} wide`);
+});
+
+test("build routes an arrow that skips rows or goes back around the boxes", () => {
+  const elements = built(flow());
+  const boxes = elements.filter((el) => el.id.includes("-n-"));
+  for (const [from, to] of [["command", "secret"], ["handler", "you"]]) {
+    const arrow = elements.find((el) => el.id === `plan-demo-flow-e-${from}--${to}`);
+    assert.equal(arrow.startElementId, undefined);
+    const points = arrow.points.map(([x, y]) => [arrow.x + x, arrow.y + y]);
+    for (let i = 1; i < points.length; i++) {
+      for (const box of boxes) assert.ok(!crosses(points[i - 1], points[i], box), `${from} -> ${to} crosses ${box.id}`);
+    }
+  }
+  assert.equal(elements.find((el) => el.id === "plan-demo-flow-e-you--command").startElementId, "plan-demo-flow-n-you");
+});
+
+test("build keeps room for the label inside round shapes", () => {
+  const value = flow();
+  value.views[0].nodes[4] = { id: "secret", kind: "store", label: "SHARE_SECRET env var" };
+  const node = built(value).find((el) => el.id === "plan-demo-flow-n-secret");
+  assert.equal(node.text, "SHARE_SECRET\nenv var");
+  assert.ok(node.width * Math.SQRT1_2 - 10 >= "SHARE_SECRET".length * 13);
+});
+
+test("framed counts the arrow label that hangs over the line", () => {
+  const arrow = { type: "arrow", x: 100, y: 0, points: [[0, 0], [200, 0], [200, 300], [0, 300]], fontSize: 16, label: { text: "signs it" } };
+  const box = framed(arrow);
+  assert.ok(box.x + box.w >= 300 + 8 * 8 / 2);
+  assert.equal(box.x, 100);
+});
+
+test("frame keeps the plan readable and starts at its top", () => {
+  const narrow = frame({ x: 1000, y: 500, w: 900, h: 3000 }, 368);
+  assert.equal(narrow.zoom, 0.6);
+  assert.equal(narrow.pan.x + 1000 * narrow.zoom, 12);
+  assert.equal(narrow.pan.y + 500 * narrow.zoom, 96);
+  const wide = frame({ x: 0, y: 0, w: 460, h: 3000 }, 900);
+  assert.equal(wide.zoom, 1);
+  assert.equal(wide.pan.x, 220);
 });
 
 test("diff marks changed parts and names removed parts", () => {

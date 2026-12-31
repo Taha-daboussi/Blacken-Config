@@ -50,6 +50,18 @@ export function union(list) {
   return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
 }
 
+export function framed(el) {
+  const line = bounds(el), text = el.label?.text ?? el.text;
+  if (!isLinear(el) || !text) return line;
+  const [x, y] = middleOf(el), wide = text.length * (el.fontSize ?? 20) * 0.55;
+  return union([line, { x: x - wide / 2, y, w: wide, h: 0 }]);
+}
+
+export function frame(area, width) {
+  const zoom = Math.max(0.6, Math.min(1, (width - 24) / Math.max(1, area.w)));
+  return { zoom, pan: { x: Math.max(12, (width - area.w * zoom) / 2) - area.x * zoom, y: 96 - area.y * zoom } };
+}
+
 export const contains = (outer, inner) =>
   inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h;
 

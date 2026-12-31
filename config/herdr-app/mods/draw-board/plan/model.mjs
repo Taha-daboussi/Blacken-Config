@@ -4,7 +4,9 @@ export const STATUSES = ["new", "changed", "removed"];
 const MAX_NODES = 12;
 const ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const LINE = 1.25;
-const TEXT_WIDTH = 640;
+const TEXT_WIDTH = 460;
+const ROW_GAP = 100;
+const CLEAR = 8;
 
 const COLORS = {
   new: ["#2f9e44", "#b2f2bb"],
@@ -13,6 +15,7 @@ const COLORS = {
   none: ["#1e1e1e", "transparent"],
 };
 
+const ROOM = { ellipse: { wrap: 12, share: 0.6 }, diamond: { wrap: 10, share: 0.4 }, rectangle: { wrap: 16, share: 1 } };
 const SHAPES = {
   service: { type: "rectangle", roundness: { type: 3 } },
   store: { type: "ellipse" },
@@ -152,6 +155,31 @@ export function ranks(nodes, edges) {
   return rank;
 }
 
+const hits = ([ax, ay], [bx, by], box) => {
+  let enter = 0, leave = 1;
+  for (const [start, delta, low, high] of [[ax, bx - ax, box.x - CLEAR, box.x + box.width + CLEAR], [ay, by - ay, box.y - CLEAR, box.y + box.height + CLEAR]]) {
+    if (!delta) {
+      if (start <= low || start >= high) return false;
+      continue;
+    }
+    const [near, far] = [(low - start) / delta, (high - start) / delta].sort((a, b) => a - b);
+    enter = Math.max(enter, near);
+    leave = Math.min(leave, far);
+  }
+  return enter < leave;
+};
+
+const centre = (box) => [box.x + box.width / 2, box.y + box.height / 2];
+
+function around(from, to, lane, shift) {
+  const down = to.y > from.y, step = down ? 1 : -1;
+  const start = [from.x + from.width / 2, (down ? from.y + from.height : from.y) + step * CLEAR];
+  const end = [to.x + to.width / 2, (down ? to.y : to.y + to.height) - step * CLEAR];
+  const out = start[1] + step * (18 + shift), back = end[1] - step * (16 + shift);
+  const path = [start, [start[0], out], [lane, out], [lane, back], [end[0], back], end];
+  return { x: start[0], y: start[1], points: path.map(([x, y]) => [x - start[0], y - start[1]]) };
+}
+
 export function build(plan, { version, origin, changes }) {
   const elements = [], targets = {}, names = parts(plan), changed = new Set(changes.changed);
   const [left, top] = origin;
@@ -176,48 +204,60 @@ export function build(plan, { version, origin, changes }) {
     };
   };
   const card = (key, ref, text, status) => {
-    const lines = wrap(text, 58), height = lines.length * 18 * LINE + 28;
+    const lines = wrap(text, 40), height = lines.length * 18 * LINE + 28;
     add({ id: key, type: "rectangle", x: left, y, width: TEXT_WIDTH, height, text: lines.join("\n"), fontSize: 18, ...styled(status, ref) }, ref);
     y += height + 16;
   };
 
-  free("title", `${plan.title} (v${version})`, 32, 900);
-  if (plan.summary) free("summary", plan.summary, 18, 700);
-  free("legend", `Green = new, yellow = changed, red = removed.${version > 1 ? ` Thick border = not the same as in v${version - 1}.` : ""}`, 16, 700, "#1971c2");
+  free("title", `${plan.title} (v${version})`, 32, TEXT_WIDTH);
+  if (plan.summary) free("summary", plan.summary, 18, TEXT_WIDTH);
+  free("legend", `Green = new, yellow = changed, red = removed.${version > 1 ? ` Thick border = not the same as in v${version - 1}.` : ""}`, 16, TEXT_WIDTH, "#1971c2");
 
   for (const view of plan.views ?? []) {
     y += 40;
-    free(`${view.id}-title`, view.title, 24, 900);
+    free(`${view.id}-title`, view.title, 24, TEXT_WIDTH);
     y += 16;
-    const nodes = view.nodes.map((node) => ({ ...node, lines: wrap(node.label, 22) }));
-    const width = Math.max(180, ...nodes.map((n) => Math.max(...n.lines.map((l) => l.length)) * 11 + 40));
+    const nodes = view.nodes.map((node) => {
+      const room = ROOM[SHAPES[node.kind ?? "service"].type];
+      return { ...node, share: room.share, lines: wrap(node.label, room.wrap) };
+    });
+    const width = Math.max(180, ...nodes.map((n) => Math.ceil(Math.max(...n.lines.map((l) => l.length)) * 11 / n.share) + 40));
     const height = Math.max(70, ...nodes.map((n) => n.lines.length * 25 + 36));
-    const rank = ranks(view.nodes, view.edges ?? []), columns = [];
-    for (const node of nodes) (columns[rank.get(node.id)] ??= []).push(node);
-    const gap = Math.max(140, ...(view.edges ?? []).map((edge) => edge.label.length * 9 + 60));
-    const tall = Math.max(...columns.map((column) => column.length)) * (height + 60) - 60;
-    const ids = new Map();
-    columns.forEach((column, i) => {
-      const start = y + (tall - (column.length * (height + 60) - 60)) / 2;
-      column.forEach((node, j) => {
-        const ref = `node:${view.id}/${node.id}`;
-        ids.set(node.id, add({
-          id: `${view.id}-n-${node.id}`, ...SHAPES[node.kind ?? "service"],
-          x: left + i * (width + gap), y: start + j * (height + 60), width, height,
+    const edges = view.edges ?? [], rank = ranks(view.nodes, edges), rows = [];
+    for (const node of nodes) (rows[rank.get(node.id)] ??= []).push(node);
+    const label = Math.max(0, ...edges.map((edge) => edge.label.length * 9));
+    const gap = Math.max(48, Math.min(200, label * 2 + 16 - width));
+    const wide = Math.max(...rows.map((row) => row.length)) * (width + gap) - gap;
+    const boxes = new Map();
+    rows.forEach((row, i) => {
+      const start = left + (Math.max(wide, TEXT_WIDTH) - (row.length * (width + gap) - gap)) / 2;
+      row.forEach((node, j) => {
+        const ref = `node:${view.id}/${node.id}`, box = { x: start + j * (width + gap), y: y + i * (height + ROW_GAP), width, height };
+        const id = add({
+          id: `${view.id}-n-${node.id}`, ...SHAPES[node.kind ?? "service"], ...box,
           text: node.lines.join("\n"), fontSize: 18,
           ...styled(node.status, ref),
-        }, ref));
+        }, ref);
+        boxes.set(node.id, { ...box, id, rank: i });
       });
     });
-    for (const edge of view.edges ?? []) {
-      const ref = `arrow:${view.id}/${edge.from}>${edge.to}`;
+    let lane = Math.max(...[...boxes.values()].map((box) => box.x + box.width)), routed = 0;
+    for (const edge of edges) {
+      const ref = `arrow:${view.id}/${edge.from}>${edge.to}`, from = boxes.get(edge.from), to = boxes.get(edge.to);
+      const blocked = to.rank <= from.rank || [...boxes.values()].some((box) => box !== from && box !== to && hits(centre(from), centre(to), box));
+      let path = { x: 0, y: 0, startElementId: from.id, endElementId: to.id };
+      if (blocked) {
+        const half = (edge.label.length * 9) / 2;
+        lane += half + 24;
+        path = around(from, to, lane, (routed++ % 4) * 8);
+        lane += half;
+      }
       add({
-        id: `${view.id}-e-${edge.from}--${edge.to}`, type: "arrow", x: 0, y: 0,
-        startElementId: ids.get(edge.from), endElementId: ids.get(edge.to),
+        id: `${view.id}-e-${edge.from}--${edge.to}`, type: "arrow", ...path,
         text: edge.label, fontSize: 16, ...styled(edge.status, ref), backgroundColor: "transparent",
       }, ref);
     }
-    y += tall;
+    y += rows.length * (height + ROW_GAP) - ROW_GAP;
   }
 
   const section = (key, title, items, draw) => {
