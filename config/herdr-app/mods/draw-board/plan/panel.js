@@ -160,7 +160,7 @@ export default class PlanPanel extends View {
     const tall = low ? this.sheet() - 40 : Math.max(160, this.board.size.height - 160);
     return v_flex().id("plan-review").absolute().right(8).p(10).gap(4).rounded(10)
       .when(!low, (el) => el.top(92).w(this.folded ? 130 : WIDTH))
-      .when(low && this.folded, (el) => el.bottom(8).w(112))
+      .when(low && this.folded, (el) => el.bottom(50))
       .when(low && !this.folded, (el) => el.left(8).bottom(50))
       .bg(t.popover).border_1().border_color(t.border).text_size(12).text_color(t.foreground).cursor_default()
       .on_mouse_down("left", stop).on_mouse_down("middle", stop).on_scroll_wheel(stop)
